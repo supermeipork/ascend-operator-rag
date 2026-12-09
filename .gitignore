@@ -1,0 +1,21 @@
+# Compiled SQLite DB & runtime artifacts (rebuilt via `ingest`)
+storage/*.db
+storage/*.db-shm
+storage/*.db-wal
+storage/profiles/*
+!storage/.gitkeep
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp

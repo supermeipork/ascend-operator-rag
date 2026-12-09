@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ascend-operator-rag"
+version = "1.0.0"
+description = "Unified Ascend CANN Operator Intelligence RAG (Local Corpus + ZMD Wiki 30+ KBs + Code Graph + Experiment Memory + msprof Roofline) with MCP/HTTP/CLI/DSH/Pi interfaces"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "requests",
+    "PyYAML",
+]
+
+[project.scripts]
+ascend-rag = "ascend_rag.cli:main"
+ascend-rag-mcp = "ascend_rag.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

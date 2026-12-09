@@ -1,0 +1,10 @@
+{
+  "baseline_documents": 145,
+  "conversation_documents": 137,
+  "local_documents": 770,
+  "curated_cases": 19,
+  "performance_pairs": 1780,
+  "performance_groups": 21,
+  "error_signatures": 166,
+  "corpus_documents": 1073
+}

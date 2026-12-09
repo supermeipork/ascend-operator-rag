@@ -1,0 +1,775 @@
+{
+  "archive": "D:\\IDM\\Compressed\\ICT\\ICT大赛算子赛道\\国赛\\ascend-operator-rag-codex.zip",
+  "archive_sha256": "54d1c0ed7da0b64bbaf1b2831edebd927523e74dd5b8bdaee38a22fce842592c",
+  "files": [
+    {
+      "file": "corpus/A-local/fundamentals/ascend-operator-beginner-lesson-plan-v2-detailed.md",
+      "sha256": "d924121eb028e65ffd2b940cdcf3fc6bb40865802f18b259358e5d29eda0a1a4",
+      "bytes": 139471
+    },
+    {
+      "file": "corpus/A-local/fundamentals/ascend-operator-beginner-lesson-plan.md",
+      "sha256": "6a90a60e387fb07ca63a540c2ffd421ffb82362816305a5a5af813624e6262b5",
+      "bytes": 74543
+    },
+    {
+      "file": "corpus/A-local/fundamentals/bank-conflict-and-span-professional-guide.md",
+      "sha256": "cb715c0f810cf70b732e2d571e48a883f23cbd7d951a3b109ecd14b35b9785d3",
+      "bytes": 35640
+    },
+    {
+      "file": "corpus/A-local/fundamentals/way-md-deep-explanation-with-experiments-v2.md",
+      "sha256": "5c0d0d5d7294f8039cbe2bcbd5ceaa926f1daf5b109dde0174a7d6f6ba216aa0",
+      "bytes": 123863
+    },
+    {
+      "file": "corpus/A-local/fundamentals/way-md-deep-explanation-with-experiments.md",
+      "sha256": "ac4cbd6d039732e2c088c36de36ade32643744259f353438be462d4ae3247284",
+      "bytes": 95100
+    },
+    {
+      "file": "corpus/A-local/operators/PReluGradUpdate_910B_run_sheet.md",
+      "sha256": "aab221d8334c7eec887e2d52da774fb5894df6c2b8d87129a068ff79394ad480",
+      "bytes": 4127
+    },
+    {
+      "file": "corpus/A-local/operators/prelu-grad-update-deep-explanation.md",
+      "sha256": "72fead1667509f2d57611a510181e414e98ecb0f40921cf3b503b5002f5a0e8a",
+      "bytes": 47987
+    },
+    {
+      "file": "corpus/A-local/operators/quant-update-scatter-deep-explanation.md",
+      "sha256": "2af73b3433d3ff733a1507d908578d11b68c8c907da510479ba0a2e45b189b12",
+      "bytes": 32022
+    },
+    {
+      "file": "corpus/A-local/operators/StridedSliceGrad_fourbuf_910B_run_sheet.md",
+      "sha256": "8be5986e656291c931027dec2b4da76f32518514c46e17950c1c6cd8bd41c7eb",
+      "bytes": 6948
+    },
+    {
+      "file": "corpus/A-local/operators/strided-slice-grad-deep-explanation.md",
+      "sha256": "6a266171f049ac76812b8d81267c46cb738e46e5dd9d992db1b6c909579cd1e6",
+      "bytes": 30300
+    },
+    {
+      "file": "corpus/A-local/operators/SyncBatchNormGatherStats_910B_run_sheet.md",
+      "sha256": "7ec543ffed49b6f5f839f87559840fc9bae400e7b2a9284a7bf5c7fe38bf1a31",
+      "bytes": 10889
+    },
+    {
+      "file": "corpus/A-local/operators/sync-batch-norm-gather-stats-deep-explanation.md",
+      "sha256": "1f758ecb5de324727a4cda4404a6b594c39f6066dc5fa5a3da88d68852bfff18",
+      "bytes": 18256
+    },
+    {
+      "file": "corpus/A-local/operators/PadV3Grad_910B_AB_run_sheet.md",
+      "sha256": "8dcb85dede2c1d84469ca88f9ed1b9a5a957bbe20943a3c863a03f28af8b027b",
+      "bytes": 4942
+    },
+    {
+      "file": "corpus/A-local/operators/PadV3Grad_bank_conflict_定向分析与补丁.md",
+      "sha256": "ef949ab7d426b55f7a8ddafc908b1176edf2b32e36c790c1310eb9437618d236",
+      "bytes": 7662
+    },
+    {
+      "file": "corpus/A-local/operators/optimisation-directions.md",
+      "sha256": "34c4558f1d3ddb973bd3a9e07de9163f1c259dc615873b3ce9d0a0c5d6b51b48",
+      "bytes": 11066
+    },
+    {
+      "file": "corpus/A-local/operators/01-ConcatD-optimisation-910B-CANN910.md",
+      "sha256": "903aad7f7de99494ad2dfdcf4be4395eeb1a26f0aaa8e4559416ac2b2a515cac",
+      "bytes": 8522
+    },
+    {
+      "file": "corpus/A-local/operators/02-ConfusionTransposeD-optimisation-910B-CANN910.md",
+      "sha256": "1b249f7aea6cb2855d0fbae42341c09dc15a44afe42591341f0a7528581c10be",
+      "bytes": 9461
+    },
+    {
+      "file": "corpus/A-local/operators/03-CtcLossV2-optimisation-910B-CANN910.md",
+      "sha256": "a3a8ba48d045b069064b68ccdd946135ccd536212f3991ceae2fe798c17f6875",
+      "bytes": 10194
+    },
+    {
+      "file": "corpus/A-local/operators/quant-update-scatter-r2-fix-README.md",
+      "sha256": "0038fe269fbed459db0c68bcb811951a210b1c70adfb40ad7cfb2c355820e8cd",
+      "bytes": 2305
+    },
+    {
+      "file": "corpus/A-local/operators/QuantUpdateScatter_910B_run_sheet.md",
+      "sha256": "9025a46d40ec9ffb319cbeac92eeff1296416ff06e83092eaa983330a0309abc",
+      "bytes": 1993
+    },
+    {
+      "file": "corpus/A-local/operators/stridedslicegrad-tracker.md",
+      "sha256": "5193d9ca3678ecdb976c0291c102fcc549c696b9efd841e26eefaa2e05b632f3",
+      "bytes": 2603
+    },
+    {
+      "file": "corpus/A-local/patches/concatd-PATCH-NOTES.md",
+      "sha256": "d6df37614b301ad2bae3b10facd322bb09d0a3deb509cf570184545025ff849d",
+      "bytes": 7184
+    },
+    {
+      "file": "corpus/A-local/patches/confusiontransposed-PATCH-NOTES-P0-1.md",
+      "sha256": "cb24da3e9f40b1f3e463657f491cc4810f520b3f3f5a72d2f0f4e9ee3c833544",
+      "bytes": 4735
+    },
+    {
+      "file": "corpus/A-local/patches/confusiontransposed-PATCH-NOTES-P0-2.md",
+      "sha256": "d85be5370accc356d283702e4b9ffd7ad757474d7145b63a9ca4fa66b985d175",
+      "bytes": 4592
+    },
+    {
+      "file": "corpus/A-local/patches/ctclossv2-PATCH-NOTES.md",
+      "sha256": "821a1a7fd53a473ff1ce56b882e23432798f31e6383a015ffc885b81f8f298d8",
+      "bytes": 4597
+    },
+    {
+      "file": "corpus/A-local/package-docs/padv3grad-自验证报告.md",
+      "sha256": "98a376624fea46161f259384b5de6dc36d9af9962a2047b425e8cf0bdd4df8df",
+      "bytes": 18101
+    },
+    {
+      "file": "corpus/A-local/package-docs/layernormv3-README_FIXED_v4.md",
+      "sha256": "a03f5f9937adda3c577e517dc6bd6c84ebe971b5298b8fc09f4c3a2ec4a3f3c8",
+      "bytes": 7778
+    },
+    {
+      "file": "corpus/A-local/skills/ascend-operator-judge-verification-SKILL.md",
+      "sha256": "ae148e63b5e05d6c385efbba6d0b38e1cbf808b51c6e4327c2903e7477ef47f8",
+      "bytes": 2935
+    },
+    {
+      "file": "corpus/A-local/skills/ascend-operator-deep-explanation-SKILL.md",
+      "sha256": "92f3ab44a72bb6d69f9f3d288cf0078c43079547eec951f9fe1515ae259b2bff",
+      "bytes": 4165
+    },
+    {
+      "file": "corpus/C-enhanced/00-general/ascend-fundamentals.md",
+      "sha256": "0bdaacd15e5754b940465b7aaeff70ee5a428bd7cbe1c60474c08cf52714d101",
+      "bytes": 5997
+    },
+    {
+      "file": "corpus/C-enhanced/00-general/optimization-playbook.md",
+      "sha256": "922f9f84192227f1b27ef53a23e8c648385822c0d919824a6d960eed9be4a0dd",
+      "bytes": 27938
+    },
+    {
+      "file": "corpus/C-enhanced/00-general/build-and-judge-rules.md",
+      "sha256": "99fc1a60e1586d9d65f892bf89e935bcc28b31604bf19edbdcbea3f33d0118d1",
+      "bytes": 8881
+    },
+    {
+      "file": "corpus/C-enhanced/01-concatd.md",
+      "sha256": "b8b7a6b5cb8caf6a72d093b49f0577205c7ae72480fa99b12151027fb0373bc1",
+      "bytes": 13745
+    },
+    {
+      "file": "corpus/C-enhanced/02-confusiontransposed.md",
+      "sha256": "b66a83fb2b2714d423bd6487d76e1851cfedb4fea2ba0055b06d08c8eb29750e",
+      "bytes": 14910
+    },
+    {
+      "file": "corpus/C-enhanced/03-ctclossv2.md",
+      "sha256": "1261289a4a54375e9adce8d2bb11fb7e7b78e490970777b5c789b443eede9558",
+      "bytes": 13684
+    },
+    {
+      "file": "corpus/C-enhanced/04-layernormv3.md",
+      "sha256": "0c4d4967aa65b1bcd4a265bd54e5c936be6fd1e50cf7360e40e9df946ab41932",
+      "bytes": 16937
+    },
+    {
+      "file": "corpus/C-enhanced/05-multilabelmarginloss.md",
+      "sha256": "306c7eec25c0b378936aaab5378ede61758172889e9c3fa05c0727ccf67a5a5e",
+      "bytes": 14819
+    },
+    {
+      "file": "corpus/C-enhanced/06-padv3grad.md",
+      "sha256": "7a367b533e072080ca6d4910e30969c447534f25491441e2e2e966cd9bb858db",
+      "bytes": 11108
+    },
+    {
+      "file": "corpus/C-enhanced/07-prelugradupdate.md",
+      "sha256": "d76afe204f864394e251490a37feb2ada8ce67cfc8c0143b01d6b2b945950a47",
+      "bytes": 15612
+    },
+    {
+      "file": "corpus/C-enhanced/08-quantupdatescatter.md",
+      "sha256": "8d7fae9a4e1c79f6d7f9867f243811088b8a799b97ce6a62d289b67f6dd02cc7",
+      "bytes": 21492
+    },
+    {
+      "file": "corpus/C-enhanced/09-stridedslicegrad.md",
+      "sha256": "3246dfc1009882450cbd45f0b49304706f1624136749a662afa121d7247777df",
+      "bytes": 22801
+    },
+    {
+      "file": "corpus/C-enhanced/10-syncbatchnormgatherstats.md",
+      "sha256": "c7168d73aa0589157fe95f42658d9067908420ce913a0df129021beee4c297e6",
+      "bytes": 23324
+    },
+    {
+      "file": "corpus/B-official/opensource/ops-nn-README.md",
+      "sha256": "7e122cab31154913a3dc5fb0f708a48cf1dba78e28b3cc485440581947e91827",
+      "bytes": 4137
+    },
+    {
+      "file": "corpus/B-official/opensource/ops-math-README.md",
+      "sha256": "75ef67ab57d4102105132093f6027a695aa58dd61137e73de6dd3bd283053348",
+      "bytes": 3598
+    },
+    {
+      "file": "corpus/B-official/opensource/ops-transformer-README.md",
+      "sha256": "681db13132bac835ba6e04305f951681f7fe7c297344e64181929501b69220d0",
+      "bytes": 6156
+    },
+    {
+      "file": "corpus/B-official/opensource/ops-cv-README.md",
+      "sha256": "4dbb070635949a61d893f608aa2c3493f539514f5a4a8061bdb91892d84f8ba4",
+      "bytes": 2971
+    },
+    {
+      "file": "corpus/B-official/opensource/ops-nn-CONTRIBUTING.md",
+      "sha256": "2b11aef02a58c673d2dc3aa801efbf31f150c9686f52506c813cf1574c33de86",
+      "bytes": 8610
+    },
+    {
+      "file": "corpus/B-official/opensource/LayerNormV3.md",
+      "sha256": "f5f1b01250fd500d74566b615fd204d3c9e423399afa65e59c76f1273e9154db",
+      "bytes": 3558
+    },
+    {
+      "file": "corpus/B-official/opensource/SyncBatchNormGatherStats.md",
+      "sha256": "10d7c2deb7aa6f694a391731b4fa9b119824f3f68e58e206403a4f697433b11e",
+      "bytes": 3136
+    },
+    {
+      "file": "corpus/B-official/opensource/ConcatD.md",
+      "sha256": "87cc4fd45d5368055f96cc26202f43a4c50fe862ff6045a96a91c1e7404427a8",
+      "bytes": 2611
+    },
+    {
+      "file": "corpus/B-official/opensource/ConfusionTransposeD.md",
+      "sha256": "0790be90aea920b46e41b3ad3a94a8b484bc1641f2a10d3492ab1ceccd0e5cdd",
+      "bytes": 1685
+    },
+    {
+      "file": "corpus/B-official/opensource/PadV3Grad.md",
+      "sha256": "a007391bd5489cb5079cdfb3037892eb0631ad0ba5058e07dad98b7d3406fbea",
+      "bytes": 1577
+    },
+    {
+      "file": "corpus/B-official/opensource/StridedSliceGrad.md",
+      "sha256": "ee802c5ceb6fb022a1213941d81715a4cf13925082bc55d103fac55fb780c821",
+      "bytes": 2005
+    },
+    {
+      "file": "corpus/B-official/opensource/CtcLossV2.md",
+      "sha256": "dd080be0d3485f07c90220df703ae12da17822d9be98991f8a5c20649e57c120",
+      "bytes": 2583
+    },
+    {
+      "file": "corpus/B-official/opensource/MultilabelMarginLoss.md",
+      "sha256": "5fbabafd4ab68fd5bd00b4498634bde32e5585f49c0d4461c9aff7a44bc5bde1",
+      "bytes": 3394
+    },
+    {
+      "file": "corpus/B-official/opensource/PReluGradUpdate.md",
+      "sha256": "9cca5d990ce40ee1e8569a69094f404104a47cd88c9aadc3f022d1d3571bdd0f",
+      "bytes": 1777
+    },
+    {
+      "file": "corpus/B-official/opensource/QuantUpdateScatter.md",
+      "sha256": "99419e41d0b2465bd339318b06c18dd07b45b35248f4cc832d4bc8381d7490b0",
+      "bytes": 4849
+    },
+    {
+      "file": "corpus/B-official/opensource/ops-nn-QUICKSTART.md",
+      "sha256": "49dc16c42b76109d1f82525a72d9fc828de1fda5a09eeb794c47dd1efc209d97",
+      "bytes": 9999
+    },
+    {
+      "file": "corpus/B-official/opensource/ops-nn-aicore-develop-guide.md",
+      "sha256": "c89e559b47ba30c174c5b6321c23f0dbe121e77046fd79480aae2bcb3e62e2b7",
+      "bytes": 35651
+    },
+    {
+      "file": "corpus/B-official/opensource/ascend-samples-operator-index.md",
+      "sha256": "b7c77a2edcb98121b9e6a7b56d4b3dfb9e3665e89c6d0c794794f4948ac52040",
+      "bytes": 4318
+    },
+    {
+      "file": "corpus/B-official/05-datacopypad-api.md",
+      "sha256": "53bdd485391edd5b2d45fbf5d4d775520e780b6ffa631bd4818819afab5773ef",
+      "bytes": 18890
+    },
+    {
+      "file": "corpus/B-official/06-tpipe-tque-programming-paradigm.md",
+      "sha256": "1a7a787d1d2e8657c7e7c6b0f70a3ef571ce1acf24935708a8494207a7a13e61",
+      "bytes": 10805
+    },
+    {
+      "file": "corpus/B-official/04-datacopy-api.md",
+      "sha256": "cfe0a3eef86542e3468603cb9f0c40b336f69038f93b4ea818b8d9fc9fec030a",
+      "bytes": 18787
+    },
+    {
+      "file": "corpus/B-official/07-sync-setflag-waitflag-tquesync.md",
+      "sha256": "1ca82500c56022eefb8de188e85ad3d47f6226f610a78739182f17d6466546dd",
+      "bytes": 8111
+    },
+    {
+      "file": "corpus/B-official/03-multicore-tiling.md",
+      "sha256": "5a796f29cd69c903c2641f50b5c2265d2a6cb3956b804c2e2df6dc90039c92fa",
+      "bytes": 9364
+    },
+    {
+      "file": "corpus/B-official/08-msopgen-project-creation.md",
+      "sha256": "85150e18fa912204ec425cabf4ec7dc41d7b075befff9660e5c4ab1d41e083ff",
+      "bytes": 6134
+    },
+    {
+      "file": "corpus/B-official/11-tposition-memory-constraints.md",
+      "sha256": "0d984edc6f0fc91e12c3ba114cc02e8d3b34c8ce049dab058adea22a575f7f7b",
+      "bytes": 2699
+    },
+    {
+      "file": "corpus/B-official/13-static-tensor-programming.md",
+      "sha256": "0a52bccdce38345e078a4fe82b1d4496067ccaa69b9ae7dd2d82d19dc56c05c8",
+      "bytes": 18503
+    },
+    {
+      "file": "corpus/B-official/02-host-tiling-guide.md",
+      "sha256": "f33f26871d8bc5c9e84dfb89a2ee1967517b9aa0b4658d72b88b2fc44c45bbbd",
+      "bytes": 13153
+    },
+    {
+      "file": "corpus/B-official/01-dev-flow-custom-project.md",
+      "sha256": "0a9465c3e5b187f3f672103b97116ab055b54e0d7449d029097fcd77689946fe",
+      "bytes": 6928
+    },
+    {
+      "file": "corpus/B-official/09-vector-add-api.md",
+      "sha256": "6ac0de8679c9091f31894ea2085063e8436cdcc2b007b419fe34789a568849fd",
+      "bytes": 6117
+    },
+    {
+      "file": "corpus/B-official/10-compile-and-deploy.md",
+      "sha256": "3fa12917b9d33518d4f11108b31cd1a3d6fa0b4d21b1cdbef37efc45575ef09b",
+      "bytes": 7888
+    },
+    {
+      "file": "corpus/B-official/12-msprof-operator-tuning.md",
+      "sha256": "95b7cc28843cbc078c54d2f5ebd3471f20612dd654094c97318e7a338e94c65f",
+      "bytes": 12700
+    },
+    {
+      "file": "corpus/B2-cann/01-aclnn-single-op-call-basics.md",
+      "sha256": "f0eac604d4ae0b302e2572c806e8ebf443979b3d8f20cc06146be07cebfd38e0",
+      "bytes": 5413
+    },
+    {
+      "file": "corpus/B2-cann/02-aclnn-single-op-call-flow.md",
+      "sha256": "4081408c1fe369fff9e6b501696f6d14750dd05a4cdebdd45138e6384f46ecfd",
+      "bytes": 5908
+    },
+    {
+      "file": "corpus/B2-cann/03-ascendcl-runtime-resources-and-op-exec-flow.md",
+      "sha256": "0e1a2bebf1ccd6598a0b6a52816aabe762b54b5a8ae679504501b3ff240c99fb",
+      "bytes": 6155
+    },
+    {
+      "file": "corpus/B2-cann/06-msprof-op-tool-overview.md",
+      "sha256": "fc250356b06829cbb1cfe5d08f0c28a8a90c278085117750a32cfe589551224f",
+      "bytes": 5128
+    },
+    {
+      "file": "corpus/B2-cann/05-tbe-dev-modes-and-op-dev-flow.md",
+      "sha256": "2d633b037cb8d493a68d93aa9cd29340e9cd3ebebb6c685c6cade31ff23bd998",
+      "bytes": 16953
+    },
+    {
+      "file": "corpus/B2-cann/04-tbe-dsl-intro-auto-schedule.md",
+      "sha256": "e8a24e76667e7573cc5d39979d8fe5f050d8f8662f0f3d5715cfdd7ca446ac70",
+      "bytes": 6091
+    },
+    {
+      "file": "corpus/B2-cann/08-op-prototype-definition-registration.md",
+      "sha256": "1f3f1929571ee148e69c12dc2f1461639d9a3cd98c0e4a8cdc9c911da8866271",
+      "bytes": 6075
+    },
+    {
+      "file": "corpus/B2-cann/07-ascendc-best-practices-matmul-tuning.md",
+      "sha256": "3c59d3aabd9dade7d7cf0a7c5b6fca6b262561a5905940185ed3e33419876ddf",
+      "bytes": 6729
+    },
+    {
+      "file": "corpus/B2-cann/09-op-project-compile-infershape.md",
+      "sha256": "1ba823d1fb22bec6a0a1ab95ed0f66933b3d1d4a46e1b084d1bd75d65ba7b2e9",
+      "bytes": 5106
+    },
+    {
+      "file": "corpus/B2-cann/12-aicore-error-troubleshooting.md",
+      "sha256": "ddfa0dc4e744825f4baa9fa98ab009b21356a98796afa4ff76ebaa80ee5179fb",
+      "bytes": 6177
+    },
+    {
+      "file": "corpus/B2-cann/10-ge-op-compile-run-flow.md",
+      "sha256": "e4efc5f6788132a05bba61b7d0449f86c31bce7a8a24b3525856badecf234a6e",
+      "bytes": 6764
+    },
+    {
+      "file": "corpus/B2-cann/11-troubleshooting-ez-error-codes-asys.md",
+      "sha256": "516d4dc5b9387d8342af377bce832f87581518cbeb00a1d06cd018a4e81bb030",
+      "bytes": 3341
+    },
+    {
+      "file": "corpus/B2-cann/13-cann-910-version-doc-index.md",
+      "sha256": "1c7e15a0918bc80cfeca56e8ad5cb2a462876b040064248c9e721854f48c8529",
+      "bytes": 4421
+    },
+    {
+      "file": "corpus/B3-github/01-hicann-cann-samples-README.md",
+      "sha256": "adf213d2799a8e25604e6df179d0c2335ffcd392b7c8aaecf5ddcc9e405ce1db",
+      "bytes": 8400
+    },
+    {
+      "file": "corpus/B3-github/03-hicann-cann-samples-performance-index.md",
+      "sha256": "0ac59ed8c4d9b25c70347f5de98efc1ab75e0f1b3a2468e6259aea641e98c114",
+      "bytes": 6031
+    },
+    {
+      "file": "corpus/B3-github/05-hicann-cann-samples-matmul-leakyrelu-fusion-story.md",
+      "sha256": "7bd68d8858f8f9940fd8115f984c30f21a2fe337644c7c133c6d8c28d2139b4c",
+      "bytes": 1227
+    },
+    {
+      "file": "corpus/B3-github/02-hicann-cann-samples-vector-add.md",
+      "sha256": "fd7c3a8e652cfbb274e2681bc9ede9f17dc23eeaeb90d630f0f6b291b9cc33cc",
+      "bytes": 1610
+    },
+    {
+      "file": "corpus/B3-github/04-hicann-cann-samples-softmax-membase-story.md",
+      "sha256": "e11fd9a6a2931a774b438978c5142c14a70a5d401778eb9703c59b69c09cd885",
+      "bytes": 17912
+    },
+    {
+      "file": "corpus/B3-github/06-hicann-ops-nn-op-debug-prof.md",
+      "sha256": "54ca544bc791a42d6f25d31c1172b7deb4e6c791b3a80a7db1b9f730a0db8d33",
+      "bytes": 5694
+    },
+    {
+      "file": "corpus/B3-github/07-hicann-ops-nn-npu-sim.md",
+      "sha256": "055418c8d90c379257761ef75fc08036b3cfae85af4e5f31d89eab4656e25fb3",
+      "bytes": 7694
+    },
+    {
+      "file": "corpus/B3-github/09-community-jaykay233-learning-notes-ascendc-cpu-twin.md",
+      "sha256": "90380b2badd2652f427a2974c54c23ded5cf81542a7b6be1d69cc4c253909ae4",
+      "bytes": 6394
+    },
+    {
+      "file": "corpus/B3-github/08-ascend-samples-operator-directory-status.md",
+      "sha256": "998addc33b146d6d37aafd68af1e978ceaf3b12ae8a417eeff5ec02d52d1a814",
+      "bytes": 2647
+    },
+    {
+      "file": "corpus/B3-github/10-community-chaoswang666-ascendc-kernel-agent.md",
+      "sha256": "16e65264e04ce645ae8873ca55d681b83cb96b069f39aa1dd0270c905b7ad7cb",
+      "bytes": 8297
+    },
+    {
+      "file": "corpus/B4-community/juejin-910b-910c-950-hardware-specs.md",
+      "sha256": "92190393db6b33b133cc0c6ffc96dc8115fd0766f61ac3b282acc21dea712e2f",
+      "bytes": 3079
+    },
+    {
+      "file": "corpus/B4-community/csdn-s9-challenge-analysis-concat.md",
+      "sha256": "985f7e975997aa992325917273ce792a98bcce721357a47d51f99fbce46077d7",
+      "bytes": 5185
+    },
+    {
+      "file": "corpus/B4-community/hpc101-lab3.5-ascend-operator-dev-opt.md",
+      "sha256": "abb660984ff7130d8633def6228a6cb27ef7fca803f75b7b768dc6dae557b5bf",
+      "bytes": 18578
+    },
+    {
+      "file": "corpus/B4-community/huawei-forum-cann-bench-2-hap-profiler.md",
+      "sha256": "68673e0cf91d46346c654d81ed28f2b754974bd83ab98a3895ac7496941eb6d6",
+      "bytes": 20170
+    },
+    {
+      "file": "corpus/B4-community/github-blog-op11-ascendc-dev-migration.md",
+      "sha256": "ccdd2be825d0eac260386badb206c63c3d74e54020fde7c794404620fd61875f",
+      "bytes": 12955
+    },
+    {
+      "file": "corpus/B4-community/aikg-ascendc-operator-dev-flow.md",
+      "sha256": "33280c0504c7da0c4372e8ab7ae9046f6909fdbac19d06a77fe41a90e9728774",
+      "bytes": 13846
+    },
+    {
+      "file": "corpus/B4-community/juejin-flashmla-fused-op-98.5-efficiency.md",
+      "sha256": "d5f3d19eee1e0e876ee8157a1b840c6f7c242aa5b49d1967ae9c24fb0931fa00",
+      "bytes": 4903
+    },
+    {
+      "file": "corpus/B4-community/huawei-forum-cann-op-dev-pitfalls.md",
+      "sha256": "7335d4a326c4d5d7923c5ae7655e8b55dd9f27426f455971e2c186a73949e6bc",
+      "bytes": 3900
+    },
+    {
+      "file": "corpus/D-official-ops-deep/ConcatD-deep.md",
+      "sha256": "c574cdd444d3ef33ed2629385331586717d220205bed8d6e52e18f7b069bd272",
+      "bytes": 25441
+    },
+    {
+      "file": "corpus/D-official-ops-deep/ConfusionTransposeD-deep.md",
+      "sha256": "846606305abcdd07f8c801898251de5d9b820ce6e3bac9179506ec1b1146388b",
+      "bytes": 22730
+    },
+    {
+      "file": "corpus/D-official-ops-deep/CtcLossV2-deep.md",
+      "sha256": "8d6db6e1011a1f292c75cb96766bcdcef8a0efc57f27be21642cc76ce8f483ea",
+      "bytes": 52449
+    },
+    {
+      "file": "corpus/D-official-ops-deep/LayerNormV3-deep.md",
+      "sha256": "6096060a9a407409ec271f3cbc2520754e648a86cb5b9b4aa04bc888583955f8",
+      "bytes": 33903
+    },
+    {
+      "file": "corpus/D-official-ops-deep/MultilabelMarginLoss-deep.md",
+      "sha256": "ec9582b1e976fbd03204c75c09165aae41d46b577c3d9d6b6b43891e3d969404",
+      "bytes": 34968
+    },
+    {
+      "file": "corpus/D-official-ops-deep/PReluGradUpdate-deep.md",
+      "sha256": "7305f63d8534ba156203a964c8130b2c7bae76dca962bbc39e83dbae0961fee2",
+      "bytes": 28187
+    },
+    {
+      "file": "corpus/D-official-ops-deep/QuantUpdateScatter-deep.md",
+      "sha256": "91f685a7cd9d893aa3e1f27c90820401823b8361c4f5449cb47517dec80038eb",
+      "bytes": 44332
+    },
+    {
+      "file": "corpus/D-official-ops-deep/StridedSliceGrad-deep.md",
+      "sha256": "f5abe78e2239fce51bacf32619c59224ba4658b1b6b74f4dd6a95d73c63612b3",
+      "bytes": 41970
+    },
+    {
+      "file": "corpus/D-official-ops-deep/SyncBatchNormGatherStats-deep.md",
+      "sha256": "b3b7701d2a57bfde1db5f0ff225dd860171ebb9c6ef88af19faa51a6059219e6",
+      "bytes": 46883
+    },
+    {
+      "file": "corpus/D-official-ops-deep/PadV3Grad-deep.md",
+      "sha256": "0bdf65916c7acabb38f941e6612273c3f22f002418ed0f05fbd7b8d95a2fcbe4",
+      "bytes": 159777
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-grouped-matmul-story.md",
+      "sha256": "6cad35538a66718f004a7c53de775378bd3902ba44ac566947879395401bc350",
+      "bytes": 2955
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-rms-norm-quant-story.md",
+      "sha256": "c1ec6fe79c313245361bc77f6cec2e7b654cf9062e6c28487dcf0dd7e8f1d063",
+      "bytes": 22455
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-fia-full-quant-story.md",
+      "sha256": "67feb3b3d8778d74fa439857b3cea530bedf7033554b8988612645a72d78f4a0",
+      "bytes": 24543
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-moe-init-routing-story.md",
+      "sha256": "99b82ab8d886a6c7f9080e517c2543ac8543fc39e03c7ed66b7f0e21e32bd8cd",
+      "bytes": 35542
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-moe-dispatch-combine-story.md",
+      "sha256": "cf5b11dccee2963830182c0761c4b134d655f0f2c218a3ae8ddfa951e300c01e",
+      "bytes": 16852
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-kv-rms-norm-rope-cache-story.md",
+      "sha256": "f8800b543a139b11a1bca97b11801ce51da825de04ac6e888c0d4248bfd2c6cd",
+      "bytes": 14662
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-simt-scatter-story.md",
+      "sha256": "1aab78fc1e36a436c56b974980e8352f1ee4f9a79ea83668287850dfddd8cef6",
+      "bytes": 8398
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-softmax-regbase-story.md",
+      "sha256": "d05353a0f16ad9821a67604bef55afa35d9869077c8e824ed7d99fa434739dfd",
+      "bytes": 36698
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-simt-histogram-story.md",
+      "sha256": "44158ee0e87f1ac95d76d62cdc180a3d75139a8dd33cc1b0234970a1dbd1d8ca",
+      "bytes": 24184
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-gelu-eltwise-regbase-story.md",
+      "sha256": "d516f1da04c1c856293bb09fa8b2fa4bc174434371642fff2569c7a0b17a4425",
+      "bytes": 8275
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-block-attn-res-story.md",
+      "sha256": "df24d6ec11d4107b6d379cd3cbe37f990b6055bba0f912766a20ba4ec0554688",
+      "bytes": 2402
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-flash-attn-lite-story.md",
+      "sha256": "1118b0500a5c229348a79072fc4be09bd6e715f1685cd15ceaf30953f665d8f1",
+      "bytes": 46494
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-kimi-delta-attn-lite-story.md",
+      "sha256": "8acdaea31230d49481e0e8ede06f66bdac6b466bb228f141fb3101bd2ed2e1c0",
+      "bytes": 86353
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-scalar-story.md",
+      "sha256": "8f589096a4f981cefe0d15970d134086a975cf40a672642afaaf9c8cffa29ac0",
+      "bytes": 41767
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-simd-vf-story.md",
+      "sha256": "1a16cfea7074ff03db5dea4b6a9651e38c131eb4a474ad8608446b406e6851f1",
+      "bytes": 64953
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-vf-data-transform-story.md",
+      "sha256": "aa61d91e0c33aa25f41e7018e74c4346b5552c419bed3e9f581966f00bd0f298",
+      "bytes": 14409
+    },
+    {
+      "file": "corpus/D-best-practices/cann-samples-matmul-story-arch22-ladder.md",
+      "sha256": "03557d776b1d670857a7958f88024242e1982e9bcc9887459dd807534f0c01ed",
+      "bytes": 24010
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-perf-data-collect-analyze.md",
+      "sha256": "bf31a0cb564d30b750ea39015c1c3b5903be68836b37af8eb3aa0f74b829c7c6",
+      "bytes": 7921
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-datacopy-optimization.md",
+      "sha256": "76fcfefe28cf1ecc671027723bf1235436291b4736f31710555c213a535afe58",
+      "bytes": 4738
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-memory-optimization.md",
+      "sha256": "c837f2dee1670f95496171200e71267e2be1fd1337455c86a704aeb477a1ce2c",
+      "bytes": 15890
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-onchip-buffers.md",
+      "sha256": "ff58bf22c4f7c44b9e5dde38b9454e72ed764e120b570c9913157aa93b5b925e",
+      "bytes": 46088
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-bank-allocation.md",
+      "sha256": "e9bdbd2cc8bd9ba0798a49b6ed2bccb8030745c2a1bf0076f039100dbdcc4c30",
+      "bytes": 6081
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-api-usage.md",
+      "sha256": "d37dd53dcad5d7f1d1bc96e36a6b711641f938c61619d089d074452f457337ee",
+      "bytes": 20952
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-pipeline-optimization.md",
+      "sha256": "ad9c494c9b1e8eb8269f1bf0e6e25671e65f2b489d66d02e57ef752ac09f80c7",
+      "bytes": 7881
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-tiling-l2cache-load-balance.md",
+      "sha256": "34d482c9ec2643e08a76516856958cbbbe048a8f4119da0fa2a3df0a3d076108",
+      "bytes": 8096
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-case-flashattention.md",
+      "sha256": "be07d9f8c3b3b5290ff0a89dc26dcdc4899d8f5d9dca5a189f00197557500b6d",
+      "bytes": 11247
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-case-groupedmatmul.md",
+      "sha256": "e069ee1f17b0c0e0d87693ae4a46ef10846766bb588cdb776e2a534522009a66",
+      "bytes": 7964
+    },
+    {
+      "file": "corpus/D-best-practices/bestpractices-case-mc2.md",
+      "sha256": "91f3031fea940e4deb2ec376432cf8b3b7480d69247c149f7d7e974e54d58c6d",
+      "bytes": 6124
+    },
+    {
+      "file": "corpus/D-anti-regression/regression-case-library.md",
+      "sha256": "5faf4de1cd93ccb9dc425d4bd24b383021412420330c36bc16ae6ddb31b620ac",
+      "bytes": 17317
+    },
+    {
+      "file": "corpus/D-anti-regression/pre-submit-checklist.md",
+      "sha256": "77d34b1b1e0f393ab737db6e0210fac3db7011eda009fea7d09ea1df16ce8e2c",
+      "bytes": 9262
+    },
+    {
+      "file": "corpus/D-anti-regression/optimization-decision-flow.md",
+      "sha256": "dce3dd88bf8b6d1fe3a6c56e8bb71c13a6713eda8c6268cee019cb4eaf10ff5d",
+      "bytes": 10548
+    },
+    {
+      "file": "tools/search_kb.py",
+      "sha256": "9c284570a5316588bfad75d81fdfa4cfdaad493399b54a70aaadf71fbcbae0ec",
+      "bytes": 3436
+    },
+    {
+      "file": "tools/mcp_server.py",
+      "sha256": "0093bc8244d9530f7f59625a2dece923ea945f3163fd825ad4b78d72c6f350ed",
+      "bytes": 3718
+    },
+    {
+      "file": "codex/AGENTS.project.md",
+      "sha256": "8481ba3ca89f740ad95fa084f6817ca9494c8a8bff68be31e45d29f52fecf8e7",
+      "bytes": 3857
+    },
+    {
+      "file": "codex/AGENTS.global-snippet.md",
+      "sha256": "7b79f95ef4e976b5df95d6929048eef42fe0289993d65df8e33c94c4e564923f",
+      "bytes": 1084
+    },
+    {
+      "file": "INDEX.md",
+      "sha256": "00521051875362666e55fa7b1def4a1038b96a974163deec79fa8d1fcd35e908",
+      "bytes": 18447
+    },
+    {
+      "file": "README-使用说明.md",
+      "sha256": "8135424335f5aecda2031b5f9aac78b7becb14ecfa37eebb59eafe8e2be168f6",
+      "bytes": 4908
+    }
+  ],
+  "repaired_filenames": [
+    {
+      "from": "README-浣跨敤璇存槑.md",
+      "to": "README-使用说明.md"
+    },
+    {
+      "from": "corpus/A-local/operators/PadV3Grad_bank_conflict_瀹氬悜鍒嗘瀽涓庤ˉ涓_md",
+      "to": "corpus/A-local/operators/PadV3Grad_bank_conflict_定向分析与补丁.md"
+    },
+    {
+      "from": "corpus/A-local/package-docs/padv3grad-鑷獙璇佹姤鍛_md",
+      "to": "corpus/A-local/package-docs/padv3grad-自验证报告.md"
+    }
+  ]
+}

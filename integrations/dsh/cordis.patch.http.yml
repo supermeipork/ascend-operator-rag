@@ -1,0 +1,9 @@
+# Paste into ~/.dsh/profiles/web/cordis.patch.yml (streamable-http transport — shared across multiple dsh/pi agents)
+# Start server first: ascend-rag serve --host 127.0.0.1 --port 8765
+- insert:
+    - id: ascend-operator-rag-mcp
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: "ascend-rag"
+        transport: "streamable-http"
+        url: "http://127.0.0.1:8765/mcp"

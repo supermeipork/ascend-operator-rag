@@ -1,0 +1,10 @@
+# Paste into ~/.dsh/profiles/<profile>/cordis.patch.yml (stdio transport — auto-spawned by dsh, zero daemon needed)
+# Replace /ABS/PATH/TO/ascend-operator-rag with your cloned repo path
+- insert:
+    - id: ascend-operator-rag-mcp
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: "ascend-rag"
+        transport: "stdio"
+        command: "python3"
+        args: ["/ABS/PATH/TO/ascend-operator-rag/src/ascend_rag/mcp_server.py"]

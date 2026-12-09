@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "ascend-operator-rag": {
+      "command": "python3",
+      "args": ["/ABS/PATH/TO/ascend-operator-rag/src/ascend_rag/mcp_server.py"],
+      "env": {
+        "ASCEND_RAG_SOC": "Ascend910B4",
+        "ASCEND_RAG_CANN": "9.1.0"
+      }
+    }
+  }
+}

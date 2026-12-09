@@ -1,0 +1,17 @@
+{
+  "counts": {
+    "candidates": 1413,
+    "included_unique": 770,
+    "type_local_report": 338,
+    "type_structured_result": 158,
+    "type_pdf_text": 4,
+    "duplicates": 1597,
+    "type_document_text": 20,
+    "type_table": 59,
+    "type_execution_log": 191,
+    "empty_or_short": 14,
+    "archives_scanned": 104,
+    "rar_partial_extractions": 1
+  },
+  "indexed_only_or_excluded": 1
+}

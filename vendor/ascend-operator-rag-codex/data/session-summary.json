@@ -1,0 +1,43 @@
+{
+  "counts": {
+    "scanned_files": 544,
+    "relevant_sessions": 137,
+    "relevant_turns": 438,
+    "diagnostics": 209,
+    "current_session_excluded": 1,
+    "messages": 2477
+  },
+  "months": {
+    "2026-05": {
+      "scanned_files": 65,
+      "relevant_sessions": 4
+    },
+    "2026-06": {
+      "scanned_files": 71,
+      "relevant_sessions": 6
+    },
+    "2026-07": {
+      "scanned_files": 141,
+      "relevant_sessions": 21
+    },
+    "2026-08": {
+      "scanned_files": 121,
+      "relevant_sessions": 51
+    },
+    "2026-09": {
+      "scanned_files": 54,
+      "relevant_sessions": 16
+    },
+    "2026-10": {
+      "scanned_files": 47,
+      "relevant_sessions": 20
+    },
+    "2026-11": {
+      "scanned_files": 42,
+      "relevant_sessions": 19
+    },
+    "2026-12": {
+      "scanned_files": 3
+    }
+  }
+}
