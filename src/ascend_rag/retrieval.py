@@ -15,28 +15,29 @@ from .ingest import compute_local_embedding
 from .zmd_client import ZMDWikiClient
 
 EVIDENCE_BONUS = {
+    "tier5_header_truth": 1.15,
     "tier4_measured_complete": 1.00,
-    "tier3_measured_partial": 0.80,
-    "tier2_documented": 0.65,
+    "tier3_measured_partial": 0.82,
+    "tier2_documented": 0.68,
     "tier1_source_only": 0.50,
     "tier0_unverified": 0.25,
 }
 
 SOURCE_TYPE_MULT = {
-    "experiment_record": 1.35,
-    "curated_case": 1.30,
-    "hardware_baseline": 1.25,
+    "experiment_record": 1.38,
+    "curated_case": 1.32,
+    "hardware_baseline": 1.28,
     "baseline_document": 1.05,
-    "zmd_optimization": 1.15,
-    "zmd_api": 1.15,
+    "zmd_optimization": 1.18,
+    "zmd_api": 1.18,
     "zmd_operator": 1.15,
-    "zmd_runbook": 1.10,
-    "zmd_guide": 1.00,
-    "zmd_doc": 1.00,
-    "code_file": 1.05,
+    "zmd_runbook": 1.12,
+    "zmd_guide": 1.02,
+    "zmd_doc": 1.02,
+    "code_file": 1.08,
     "error_index": 0.90,
     "execution_log": 0.85,
-    "conversation": 0.68,
+    "conversation": 0.65,
 }
 
 

@@ -14,6 +14,7 @@ import numpy as np
 from .code_graph import API_PATTERN, extract_from_markdown, index_repository, upsert_symbols_and_edges
 from .config import RAGConfig
 from .db import init_db, set_meta, tokenize_for_fts
+from .rules import seed_and_distill_causal_rules
 
 KNOWN_OPERATORS = [
     "PadV3Grad", "ConcatD", "ConfusionTransposeD", "CtcLossV2", "LayerNormV3",
@@ -208,18 +209,23 @@ def ingest_all(cfg: RAGConfig, *, rebuild: bool = False) -> dict[str, Any]:
         "historical_experiments": 0,
         "historical_experiment_shapes": 0,
         "hardware_docs": 0,
+        "cann_header_truth_entries": 0,
+        "causal_rules_seeded": 0,
+        "causal_rules_distilled": 0,
         "repos_indexed": [],
     }
 
     try:
         if rebuild:
             conn.executescript("""
-                DELETE FROM documents WHERE origin IN ('local', 'hardware');
+                DELETE FROM documents WHERE origin IN ('local', 'hardware', 'zmd_curated');
                 DELETE FROM code_symbols;
                 DELETE FROM code_edges;
                 DELETE FROM curated_cases;
                 DELETE FROM error_signatures;
-                DELETE FROM experiments WHERE source_origin = 'historical_benchmark';
+                DELETE FROM cann_api_truth;
+                DELETE FROM causal_rules;
+                DELETE FROM experiments WHERE source_origin IN ('historical_benchmark', 'local_run_sheet');
             """)
             conn.commit()
 
@@ -336,12 +342,92 @@ def ingest_all(cfg: RAGConfig, *, rebuild: bool = False) -> dict[str, Any]:
         stats["code_edges"] += le
 
         for extra_dir in cfg.extra_corpus_dirs:
-            hf, hc, hs, he = _ingest_md_dir(extra_dir, "hardware", default_layer="hardware")
+            is_zmd = "zmd_curated" in extra_dir.name
+            origin_tag = "zmd_curated" if is_zmd else "hardware"
+            layer_tag = "zmd_curated" if is_zmd else "hardware"
+            hf, hc, hs, he = _ingest_md_dir(extra_dir, origin_tag, default_layer=layer_tag)
             stats["hardware_docs"] += hf
             stats["chunks_indexed"] += hc
             stats["vectors_indexed"] += hc
             stats["code_symbols"] += hs
             stats["code_edges"] += he
+
+        # 1b. Ingest Tier-5 Executable Ground Truth: CANN 9.2.1 headers + Ascend910B4.ini intrinsic dtype map
+        truth_json = cfg.cann_api_truth_json
+        if truth_json.is_file():
+            tdata = json.loads(truth_json.read_text(encoding="utf-8"))
+            cann_v = tdata.get("cann_version", cfg.target_cann_version)
+            soc_v = tdata.get("soc", cfg.target_soc)
+            for idx, a in enumerate(tdata.get("apis", [])):
+                sig = a.get("signature", "")
+                doc = a.get("doc", "")
+                name = a.get("name", "")
+                if not name:
+                    continue
+                tkey = f"api::{name}::{idx}"
+                conn.execute(
+                    """
+                    INSERT INTO cann_api_truth(truth_key, name, kind, cann_version, soc, header_path, line_num, signature, doc, tokenized)
+                    VALUES(?, ?, 'api', ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(truth_key) DO UPDATE SET signature=excluded.signature, doc=excluded.doc
+                    """,
+                    (tkey, name, cann_v, soc_v, a.get("header", ""), a.get("line", 0), sig, doc, tokenize_for_fts(f"{name} {sig} {doc}")),
+                )
+                stats["cann_header_truth_entries"] += 1
+            for idx, s in enumerate(tdata.get("structs", [])):
+                name = s.get("name", "")
+                defn = s.get("definition", "")
+                if not name:
+                    continue
+                tkey = f"struct::{name}::{idx}"
+                conn.execute(
+                    """
+                    INSERT INTO cann_api_truth(truth_key, name, kind, cann_version, soc, header_path, line_num, signature, doc, tokenized)
+                    VALUES(?, ?, 'struct', ?, ?, ?, ?, ?, '', ?)
+                    ON CONFLICT(truth_key) DO UPDATE SET signature=excluded.signature
+                    """,
+                    (tkey, name, cann_v, soc_v, s.get("header", ""), s.get("line", 0), defn, tokenize_for_fts(f"{name} {defn}")),
+                )
+                stats["cann_header_truth_entries"] += 1
+            for idx, e in enumerate(tdata.get("enums", [])):
+                name = e.get("name", "")
+                vals = e.get("values", "")
+                if not name:
+                    continue
+                tkey = f"enum::{name}::{idx}"
+                conn.execute(
+                    """
+                    INSERT INTO cann_api_truth(truth_key, name, kind, cann_version, soc, header_path, line_num, signature, doc, tokenized)
+                    VALUES(?, ?, 'enum', ?, ?, ?, ?, ?, '', ?)
+                    ON CONFLICT(truth_key) DO UPDATE SET signature=excluded.signature
+                    """,
+                    (tkey, name, cann_v, soc_v, e.get("header", ""), e.get("line", 0), vals, tokenize_for_fts(f"{name} {vals}")),
+                )
+                stats["cann_header_truth_entries"] += 1
+
+        ini_path = cfg.platform_ini_path
+        if ini_path.is_file():
+            ini_text = ini_path.read_text(encoding="utf-8", errors="ignore")
+            section = ""
+            for lineno, line in enumerate(ini_text.splitlines(), 1):
+                st = line.strip()
+                if st.startswith("[") and st.endswith("]"):
+                    section = st[1:-1]
+                elif "Intrinsic_" in st and "|" in st:
+                    _, rhs = st.split("=", 1) if "=" in st else ("", st)
+                    iname, dtypes = rhs.split("|", 1)
+                    iname = iname.strip()
+                    sig = f"[{section}] {iname} supported dtypes on Ascend910B4: {dtypes.strip()}"
+                    tkey = f"intrinsic::{section}::{iname}"
+                    conn.execute(
+                        """
+                        INSERT INTO cann_api_truth(truth_key, name, kind, cann_version, soc, header_path, line_num, signature, doc, tokenized)
+                        VALUES(?, ?, 'intrinsic_dtype', ?, 'Ascend910B4', 'Ascend910B4.ini', ?, ?, ?, ?)
+                        ON CONFLICT(truth_key) DO UPDATE SET signature=excluded.signature
+                        """,
+                        (tkey, iname, cfg.target_cann_version, lineno, sig, section, tokenize_for_fts(f"{iname} {dtypes} {section}")),
+                    )
+                    stats["cann_header_truth_entries"] += 1
 
         # 2. Ingest curated-cases.json
         curated_file = data_root / "curated-cases.json"
@@ -491,15 +577,67 @@ def ingest_all(cfg: RAGConfig, *, rebuild: bool = False) -> dict[str, Any]:
                     )
                     stats["historical_experiment_shapes"] += 1
 
+        # 4b. Also index A-local/operators & A-local/patches run sheets/patch notes into experiments memory
+        for sub_dir in ("A-local/operators", "A-local/patches"):
+            op_dir = corpus_root / sub_dir
+            if not op_dir.is_dir():
+                continue
+            for md in sorted(op_dir.glob("*.md")):
+                try:
+                    txt = md.read_text(encoding="utf-8-sig", errors="ignore")
+                except OSError:
+                    continue
+                if len(txt.strip()) < 100:
+                    continue
+                rel = md.relative_to(corpus_root).as_posix()
+                matched_ops = [op for op in KNOWN_OPERATORS if op.lower() in md.name.lower() or op.lower() in txt[:600].lower()]
+                if not matched_ops:
+                    continue
+                op_name = matched_ops[0]
+                first_h = next((ln.lstrip("# ").strip() for ln in txt.splitlines() if ln.strip().startswith("#")), md.stem)
+                exp_id = f"sheet-{op_name}-{hashlib.md5(rel.encode('utf-8')).hexdigest()[:8]}"
+                # Extract representative latency if mentioned (e.g. 12.3us -> 8.1us)
+                lats = [float(x) for x in re.findall(r"([0-9]+(?:\.[0-9]+)?)\s*(?:us|μs)", txt[:4000])]
+                b_us = lats[0] if len(lats) >= 2 else None
+                c_us = lats[1] if len(lats) >= 2 else (lats[0] if lats else None)
+                spd = round(b_us / c_us, 3) if (b_us and c_us and c_us > 0) else None
+                conn.execute(
+                    """
+                    INSERT INTO experiments(
+                        experiment_id, operator, hypothesis, modification, technique,
+                        soc, cann_version, shape_summary, correctness,
+                        baseline_us, candidate_us, speedup, status, source_origin, notes
+                    ) VALUES(?, ?, ?, ?, '[]', 'Ascend910B', '9.1.0', ?, 'documented', ?, ?, ?, 'historical', 'local_run_sheet', ?)
+                    ON CONFLICT(experiment_id) DO UPDATE SET
+                        hypothesis=excluded.hypothesis, modification=excluded.modification, notes=excluded.notes
+                    """,
+                    (
+                        exp_id, op_name, first_h[:200], rel,
+                        f"run_sheet:{md.name}", b_us, c_us, spd,
+                        f"Source handle: {rel} — read via read_document('{rel}') for full A/B details",
+                    ),
+                )
+                stats["historical_experiments"] += 1
+
         conn.commit()
-        stats["elapsed_sec"] = round(time.time() - t0, 2)
-        set_meta(conn, "last_ingest_stats", stats)
     finally:
         conn.close()
+
+    # 4b. Seed silicon-physics Causal Rule Cards + auto-distill from curated cases & high-signal docs
+    rule_stats = seed_and_distill_causal_rules(cfg)
+    stats["causal_rules_seeded"] = rule_stats["seeded_rules"]
+    stats["causal_rules_distilled"] = rule_stats["distilled_rules"]
 
     # 5. Optional configured code repos
     for repo in cfg.code_repos:
         if repo.exists():
             stats["repos_indexed"].append(index_repository(cfg.db_path, repo))
+
+    stats["elapsed_sec"] = round(time.time() - t0, 2)
+    conn2 = init_db(cfg.db_path)
+    try:
+        set_meta(conn2, "last_ingest_stats", stats)
+    finally:
+        conn2.close()
 
     return stats

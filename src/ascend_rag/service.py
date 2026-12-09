@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .brief import build_optimization_brief, format_brief_markdown, lookup_tier5_header_truth
 from .code_graph import index_repository, query_code_graph
 from .config import RAGConfig, load_config
 from .db import get_connection, init_db
@@ -12,6 +13,7 @@ from .experiments import compare_experiments, get_case_leaderboard, query_experi
 from .ingest import ingest_all
 from .profiler import analyze_msprof
 from .retrieval import HybridRetriever
+from .rules import infer_motif, match_causal_rules
 from .runner import run_shell_hook
 from .zmd_client import ZMDWikiClient
 
@@ -118,13 +120,85 @@ class AscendRAGService:
             conn.close()
 
         exps = query_experiments(self.cfg, query=api_name, operator=operator, limit=5)
+        header_truth = lookup_tier5_header_truth(self.cfg, [api_name], limit_per_api=6)
         return {
             "api_name": api_name,
             "target_env": docs["target_env"],
+            "tier5_cann_header_truth": header_truth,
             "docs_and_guides": docs["results"],
             "code_graph_callers": api_callers,
             "related_experiments": exps,
         }
+
+    # 3b. lookup_cann_header (direct Tier-5 CANN 9.2.1 header & Ascend910B4.ini intrinsic lookup)
+    def lookup_cann_header(self, query: str, *, kind: str | None = None, limit: int = 12) -> dict[str, Any]:
+        from .db import tokenize_for_fts
+
+        conn = get_connection(self.cfg.db_path)
+        try:
+            # Exact name match first
+            where = ["LOWER(name) = LOWER(?)"]
+            params: list[Any] = [query.strip()]
+            if kind:
+                where.append("kind = ?")
+                params.append(kind)
+            rows = conn.execute(
+                f"SELECT name, kind, cann_version, soc, header_path, line_num, signature, doc FROM cann_api_truth WHERE {' AND '.join(where)} ORDER BY id LIMIT ?",
+                params + [limit],
+            ).fetchall()
+
+            if len(rows) < limit:
+                toks = list(dict.fromkeys(tokenize_for_fts(query).split()))[:10]
+                if toks:
+                    expr = " OR ".join(f'"{t.replace(chr(34), "")}"' for t in toks if t)
+                    kw_filter = " AND t.kind = ?" if kind else ""
+                    fts_params: list[Any] = [expr] + ([kind] if kind else []) + [limit]
+                    fts_rows = conn.execute(
+                        f"""
+                        SELECT t.name, t.kind, t.cann_version, t.soc, t.header_path, t.line_num, t.signature, t.doc
+                        FROM cann_api_truth_fts
+                        JOIN cann_api_truth t ON t.id = cann_api_truth_fts.rowid
+                        WHERE cann_api_truth_fts MATCH ?{kw_filter}
+                        ORDER BY bm25(cann_api_truth_fts, 4.0, 1.5, 1.0)
+                        LIMIT ?
+                        """,
+                        fts_params,
+                    ).fetchall()
+                    seen = {(r["name"], r["signature"][:80]) for r in rows}
+                    for fr in fts_rows:
+                        k = (fr["name"], fr["signature"][:80])
+                        if k not in seen:
+                            seen.add(k)
+                            rows.append(fr)
+                            if len(rows) >= limit:
+                                break
+            return {
+                "query": query,
+                "cann_version": self.cfg.target_cann_version,
+                "soc": self.cfg.target_soc,
+                "count": len(rows),
+                "declarations": [dict(r) for r in rows],
+            }
+        finally:
+            conn.close()
+
+    # 3c. match_causal_rules
+    def match_causal_rules(
+        self,
+        *,
+        operator: str = "",
+        motif: str | None = None,
+        bottleneck: str | None = None,
+        query: str = "",
+        limit: int = 8,
+    ) -> dict[str, Any]:
+        resolved_motif = motif or infer_motif(operator, query)
+        rules = match_causal_rules(self.cfg, motif=resolved_motif, bottleneck=bottleneck, query=query, limit=limit)
+        return {"motif": resolved_motif, "bottleneck": bottleneck, "count": len(rules), "rules": rules}
+
+    # 3d. build_optimization_brief (Hardware State Vector -> Zero-Noise Decision Brief)
+    def build_optimization_brief(self, **kwargs: Any) -> dict[str, Any]:
+        return build_optimization_brief(self.cfg, self.retriever, **kwargs)
 
     # 4. search_operator_patterns
     def search_operator_patterns(
@@ -174,10 +248,14 @@ class AscendRAGService:
             zmd_type="Optimization" if not operator else None,
         )
         exps = query_experiments(self.cfg, operator=operator, query=query if not operator else None, limit=6)
+        motif = infer_motif(operator or "", query)
+        causal = match_causal_rules(self.cfg, motif=motif, bottleneck=bottleneck, query=f"{operator or ''} {query}", limit=5)
         return {
             "query": query,
             "operator": operator,
+            "motif": motif,
             "bottleneck": bottleneck,
+            "causal_rules": causal,
             "curated_cases": curated,
             "pattern_docs": docs["results"],
             "historical_experiments": exps,
@@ -369,6 +447,8 @@ class AscendRAGService:
             shape_cnt = conn.execute("SELECT COUNT(*) FROM experiment_shapes").fetchone()[0]
             prof_cnt = conn.execute("SELECT COUNT(*) FROM msprof_reports").fetchone()[0]
             zmd_cached_cards = conn.execute("SELECT COUNT(*) FROM zmd_card_cache").fetchone()[0]
+            truth_cnt = conn.execute("SELECT COUNT(*) FROM cann_api_truth").fetchone()[0]
+            rule_cnt = conn.execute("SELECT COUNT(*) FROM causal_rules").fetchone()[0]
         finally:
             conn.close()
 
@@ -378,6 +458,9 @@ class AscendRAGService:
             "local_index": {
                 "document_chunks": doc_total,
                 "by_layer": by_layer,
+                "tier5_cann_header_truth": truth_cnt,
+                "causal_rule_cards": rule_cnt,
+                "empirical_910b4_calibrated": self.cfg.calibration_json_path.is_file(),
                 "code_symbols": sym_cnt,
                 "code_edges": edge_cnt,
                 "curated_cases": case_cnt,
@@ -403,6 +486,9 @@ def format_as_markdown(data: Any, title: str = "") -> str:
     """Compact token-efficient Markdown formatter for LLM agents (DSH / Pi / Codex / Claude)."""
     if not isinstance(data, dict):
         return json.dumps(data, ensure_ascii=False, indent=2)
+
+    if data.get("brief_type") == "operator_optimization_decision_brief_v2":
+        return format_brief_markdown(data)
 
     lines: list[str] = []
     if title:

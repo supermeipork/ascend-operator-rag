@@ -34,7 +34,7 @@ class RAGConfig:
 
     @property
     def target_cann_version(self) -> str:
-        return os.environ.get("ASCEND_RAG_CANN") or str(self.raw.get("target", {}).get("cann_version", "9.1.0"))
+        return os.environ.get("ASCEND_RAG_CANN") or str(self.raw.get("target", {}).get("cann_version", "9.2.1"))
 
     @property
     def target_cann_major(self) -> str:
@@ -45,6 +45,22 @@ class RAGConfig:
         if path.is_absolute():
             return path
         return (self.project_root / path).resolve()
+
+    @property
+    def cann_api_truth_json(self) -> Path:
+        return self.resolve_path(self.raw.get("paths", {}).get("cann_api_truth_json", "corpus/hardware_baselines/cann-9.2.1-api-truth.json"))
+
+    @property
+    def platform_ini_path(self) -> Path:
+        return self.resolve_path(self.raw.get("paths", {}).get("platform_ini", "corpus/hardware_baselines/Ascend910B4.ini"))
+
+    @property
+    def calibration_json_path(self) -> Path:
+        return self.resolve_path(self.raw.get("paths", {}).get("calibration_json", "corpus/hardware_baselines/ascend910b4-empirical-calibration.json"))
+
+    @property
+    def zmd_curated_dir(self) -> Path:
+        return self.resolve_path(self.raw.get("paths", {}).get("zmd_curated_dir", "corpus/zmd_curated"))
 
     @property
     def db_path(self) -> Path:

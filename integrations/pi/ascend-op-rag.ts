@@ -78,6 +78,67 @@ export default function ascendOperatorRagExtension(pi: any) {
   };
 
   register(
+    "ascend_build_brief",
+    "Ascend Optimization Decision Brief",
+    "FIRST-PRINCIPLES ENTRY POINT: Pass Hardware State Vector (operator, case_name, shape, dtype, actual_us, read_bytes, write_bytes, msprof_metrics) -> compressed zero-noise Decision Brief (Empirical 910B4 Roofline + Tabu List + Cross-Op Motif Causal Rules + Tier-5 CANN 9.2.1 Header Guardrails).",
+    {
+      type: "object",
+      properties: {
+        operator: { type: "string" },
+        case_name: { type: "string" },
+        shape: { type: "string" },
+        dtype: { type: "string" },
+        motif: { type: "string" },
+        actual_us: { type: "number" },
+        read_bytes: { type: "number" },
+        write_bytes: { type: "number" },
+        flops: { type: "number" },
+        compute_unit: { type: "string" },
+        cache_mode: { type: "string" },
+        msprof_metrics: { type: "object" },
+        msprof_path: { type: "string" },
+        relevant_apis: { type: "array" },
+        notes: { type: "string" },
+      },
+      required: ["operator"],
+    },
+    "build_optimization_brief"
+  );
+
+  register(
+    "ascend_lookup_header",
+    "Ascend Tier-5 CANN 9.2.1 Header Truth",
+    "Exact lookup against real CANN 9.2.1 AscendC C++ headers (8,703 APIs, 2,166 structs) and official Ascend910B4.ini intrinsic dtypes.",
+    {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        kind: { type: "string" },
+        limit: { type: "number" },
+      },
+      required: ["query"],
+    },
+    "lookup_cann_header"
+  );
+
+  register(
+    "ascend_match_rules",
+    "Ascend Causal Rule Cards",
+    "Match Conditional Causal Rule Cards by Motif & Bottleneck for cross-operator optimization transfer.",
+    {
+      type: "object",
+      properties: {
+        operator: { type: "string" },
+        motif: { type: "string" },
+        bottleneck: { type: "string" },
+        query: { type: "string" },
+        limit: { type: "number" },
+      },
+    },
+    "match_causal_rules"
+  );
+
+  register(
     "ascend_search_docs",
     "Ascend RAG Search",
     "5-way hybrid search across local Ascend corpus + ZMD Wiki 30+ KBs (35,156+ cards) with SoC/CANN compatibility reranking.",

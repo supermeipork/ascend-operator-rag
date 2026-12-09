@@ -305,7 +305,88 @@ CREATE TABLE IF NOT EXISTS zmd_card_cache (
     fetched_at REAL NOT NULL
 );
 
--- 9. System metadata / stats
+-- 9. Tier-5 Executable Ground Truth: CANN C++ Headers & Platform Intrinsic Dtype Map
+CREATE TABLE IF NOT EXISTS cann_api_truth (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    truth_key TEXT UNIQUE NOT NULL,     -- e.g. api::DataCopy::0 or struct::DataCopyExtParams or intrinsic::Intrinsic_vadd
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,                 -- api | struct | enum | intrinsic_dtype
+    cann_version TEXT NOT NULL,
+    soc TEXT NOT NULL,
+    header_path TEXT DEFAULT '',
+    line_num INTEGER DEFAULT 0,
+    signature TEXT NOT NULL,
+    doc TEXT DEFAULT '',
+    tokenized TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_truth_name ON cann_api_truth(LOWER(name));
+CREATE INDEX IF NOT EXISTS idx_truth_kind ON cann_api_truth(kind);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS cann_api_truth_fts USING fts5(
+    name,
+    signature,
+    tokenized,
+    content='cann_api_truth',
+    content_rowid='id',
+    tokenize='unicode61 remove_diacritics 0'
+);
+
+CREATE TRIGGER IF NOT EXISTS truth_ai AFTER INSERT ON cann_api_truth BEGIN
+    INSERT INTO cann_api_truth_fts(rowid, name, signature, tokenized)
+    VALUES (new.id, new.name, new.signature, new.tokenized);
+END;
+
+CREATE TRIGGER IF NOT EXISTS truth_ad AFTER DELETE ON cann_api_truth BEGIN
+    INSERT INTO cann_api_truth_fts(cann_api_truth_fts, rowid, name, signature, tokenized)
+    VALUES('delete', old.id, old.name, old.signature, old.tokenized);
+END;
+
+-- 10. Conditional Causal Rule Cards (Precondition + Motif + Action + Pitfall + Effect + EvidenceTier)
+CREATE TABLE IF NOT EXISTS causal_rules (
+    rule_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    motif TEXT NOT NULL,                -- elementwise | reduction | transpose | gather_scatter | pad_window | matmul_cv | scan_dp | general
+    bottleneck TEXT NOT NULL,           -- memory_bound | scalar_overhead | bank_conflict | pipeline_bubble | load_imbalance | launch_overhead | alignment | vector_compute | cube_compute | precision | atomic_contention
+    soc_family TEXT DEFAULT 'Ascend910B',
+    cann_major TEXT DEFAULT '9',
+    precondition TEXT NOT NULL,
+    action TEXT NOT NULL,
+    pitfall TEXT DEFAULT '',
+    api_guardrails TEXT DEFAULT '[]',   -- JSON list of API names
+    expected_effect TEXT DEFAULT '',
+    evidence_tier TEXT DEFAULT 'tier4_measured_complete',
+    source_handle TEXT DEFAULT '',
+    tokenized TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rule_motif ON causal_rules(motif);
+CREATE INDEX IF NOT EXISTS idx_rule_bn ON causal_rules(bottleneck);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS causal_rules_fts USING fts5(
+    title,
+    motif,
+    bottleneck,
+    precondition,
+    action,
+    pitfall,
+    tokenized,
+    content='causal_rules',
+    content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 0'
+);
+
+CREATE TRIGGER IF NOT EXISTS rules_ai AFTER INSERT ON causal_rules BEGIN
+    INSERT INTO causal_rules_fts(rowid, title, motif, bottleneck, precondition, action, pitfall, tokenized)
+    VALUES (new.rowid, new.title, new.motif, new.bottleneck, new.precondition, new.action, new.pitfall, new.tokenized);
+END;
+
+CREATE TRIGGER IF NOT EXISTS rules_ad AFTER DELETE ON causal_rules BEGIN
+    INSERT INTO causal_rules_fts(causal_rules_fts, rowid, title, motif, bottleneck, precondition, action, pitfall, tokenized)
+    VALUES('delete', old.rowid, old.title, old.motif, old.bottleneck, old.precondition, old.action, old.pitfall, old.tokenized);
+END;
+
+-- 11. System metadata / stats
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

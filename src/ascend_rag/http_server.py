@@ -43,7 +43,10 @@ def build_openapi(host: str, port: int) -> dict[str, Any]:
         "paths": {
             "/health": {"get": {"summary": "Health check"}},
             "/llms.txt": {"get": {"summary": "LLM agent usage guide"}},
-            "/api/discover": {"get": {"summary": "Inspect local & ZMD Wiki 30-KB coverage"}},
+            "/api/discover": {"get": {"summary": "Inspect local, Tier-5 headers, Causal Rules & ZMD Wiki 30-KB coverage"}},
+            "/api/brief": {"post": {"summary": "Build Zero-Noise Optimization Decision Brief from Hardware State Vector"}},
+            "/api/header": {"get": {"summary": "Tier-5 CANN 9.2.1 real C++ header & Ascend910B4.ini intrinsic dtype lookup"}},
+            "/api/rules": {"get": {"summary": "State-matched Conditional Causal Rule Cards & cross-operator Motif transfer"}},
             "/api/search": {"get": {"summary": "5-way hybrid search across local + ZMD Wiki"}},
             "/api/code": {"get": {"summary": "Code + Code Graph dependency search"}},
             "/api/api-usage": {"get": {"summary": "Exact AscendC/CANN API constraints & callers"}},
@@ -112,6 +115,26 @@ def make_handler(svc: AscendRAGService, host: str, port: int):
                     self._send_data(openapi_doc)
                 elif path == "/api/discover":
                     self._send_data(svc.discover_sources(include_zmd_remote=qs.get("zmd", "1") != "0"), fmt)
+                elif path == "/api/header":
+                    self._send_data(
+                        svc.lookup_cann_header(
+                            query=qs.get("q", qs.get("name", "")),
+                            kind=qs.get("kind"),
+                            limit=int(qs.get("limit", "10")),
+                        ),
+                        fmt,
+                    )
+                elif path == "/api/rules":
+                    self._send_data(
+                        svc.match_causal_rules(
+                            operator=qs.get("operator", ""),
+                            motif=qs.get("motif"),
+                            bottleneck=qs.get("bottleneck"),
+                            query=qs.get("q", ""),
+                            limit=int(qs.get("limit", "8")),
+                        ),
+                        fmt,
+                    )
                 elif path == "/api/search":
                     self._send_data(
                         svc.search_cann_docs(
@@ -228,6 +251,8 @@ def make_handler(svc: AscendRAGService, host: str, port: int):
                         self._send(200, json.dumps(resp, ensure_ascii=False).encode("utf-8"))
                 elif path == "/api/experiments":
                     self._send_data(svc.record_experiment(**body), fmt)
+                elif path == "/api/brief":
+                    self._send_data(svc.build_optimization_brief(**body), fmt)
                 elif path == "/api/msprof/analyze":
                     self._send_data(svc.analyze_msprof(**body), fmt)
                 elif path == "/api/runner/correctness":

@@ -1,59 +1,60 @@
-# Ascend Operator Intelligence RAG (`ascend-operator-rag`)
+# Ascend Operator Intelligence RAG v2.0 (`ascend-operator-rag`)
 
-面向昇腾 910B4 / 910B3 / 910C 极限算子优化的统一工程 RAG 系统，整合：
+基于**第一性原理**构建、并在真实 **Ascend 910B4 + CANN 9.2.1** 硬件上完成实机物理标定与头文件真值采集的昇腾极限算子优化 RAG 系统。
 
-1. **本地精选语料与实证库**（内置于 `vendor/ascend-operator-rag-codex/`）：1,073 篇 Markdown 文档（`A-local` ~ `G-case-library`）、19 张精编案例卡片、166 条错误签名、1,780 条历史 benchmark 实测记录、910B4 硬件 Roofline 基线；
-2. **ZMD Wiki 30+ 知识库实时联邦**（`https://wiki.zhongmengdong.tech/`）：35,156+ 知识卡（`cannbot`, `cann-docs`, `asc-stl`, `cannbot-skills`, `recipes`, `cann-bench`, `npu-simulator`, `pypto-gym`, `cannbot-dsl` 等），支持并发联邦检索与 SQLite Read-Through 本地持久化缓存（读卡后自动进入本地 FTS5 索引，支持离线复用）。
+整合三大知识源 + 五大核心引擎：
+1. **Tier-5 可执行真值层（直接采自真实 910B4 + CANN 9.2.1）**
+   - `corpus/hardware_baselines/cann-9.2.1-api-truth.json`：**2,188 个官方 AscendC 头文件**解析出的 **8,703 条 `__aicore__` API 声明 + 2,166 个 Struct/Class 定义 + 263 个 Enum**；
+   - `corpus/hardware_baselines/Ascend910B4.ini`：官方硅片硬件规格（20 AIC / 40 AIV / 192KB UB / 96MB L2 / 16 Bank-Group 512B 周期 / 全量 `Intrinsic_*` dtype 支持表）；
+   - `corpus/hardware_baselines/ascend910b4-empirical-calibration.json`：**实机 910B4 标定物理曲线**（冷 L2 AI Core 有效 HBM 带宽峰值 **527.93 GB/s**、大 Copy **584.25 GB/s**、热 L2 **670.20 GB/s**、Cube FP16 **235.08 TFLOPS**、排队纯设备向量底线 **1.58 us**、分尺寸实测带宽曲线）。
+2. **本地算子实证库（内置 `vendor/ascend-operator-rag-codex/`）**
+   - 1,073 篇 Markdown 语料、19 张精编案例、166 条错误签名、1,780 条历史逐 Shape benchmark、Code Knowledge Graph。
+3. **ZMD Wiki 30+ 知识库联邦 + 离线精选核心卡**
+   - 离线内置 50 张最高信噪比 AscendC 调优/API/Bank/流水线卡（`corpus/zmd_curated/`）+ 在线并发联邦 `https://wiki.zhongmengdong.tech/`（30 源 / 35,156 卡，读卡自动本地持久化缓存）。
 
-## 核心架构（六大知识层 + 五路混合检索）
+---
 
-| 模块 | 实现 |
-|---|---|
-| 硬件与版本基线 | 内置 `Ascend910B4` / `910B3` / `910B2` / `910C` Roofline 参数与硬件/CANN 版本标签抽取 |
-| 五路混合检索 | ① SQLite FTS5/BM25（支持驼峰/下划线/中文 bigram） ② 384 维 Numpy 向量检索（可选外接 OpenAI 兼容 Embedding API） ③ 结构化 SQL 过滤（SoC/CANN/算子/瓶颈/证据等级） ④ Code Graph（Host Tiling ↔ TilingData ↔ Kernel ↔ API） ⑤ 硬件+CANN 兼容性感知与证据质量分级重排 |
-| 实验记忆库 | SQLite `experiments` + `experiment_shapes` 表，完整保存 `git_commit`、`git_diff`、假设、修改、正确性、逐 Shape 耗时、失败/回滚原因，自动同步至混合检索，提供逐点冠军榜 (`leaderboard`) 与跨版本逐 Shape 对比 (`exp-compare`) |
-| 性能剖析与 Roofline | `analyze_msprof` 解析 `msprof` CSV/JSON 或流水占比，计算 910B4 理论下界 $T_{\min}$、达成率与带宽利用率，自动识别瓶颈并联动检索对应优化方案 |
+## 第一性原理核心能力（v2.0）
+
+| 能力 | 工具 / 入口 | 解决什么根因 |
+|---|---|---|
+| **硬件状态向量 → 零噪作战简报** | `build_optimization_brief` / `POST /api/brief` / `cli.py brief` | 把 `Roofline 物理锚点 + 历史失败禁忌表 (DO NOT REPEAT) + 跨算子 Motif 因果规则 + Tier-5 CANN 9.2.1 头文件护栏 + 优先级假设` 压缩成 ~2k token 高密度决策简报 |
+| **尺寸感知实测 Roofline** | `analyze_msprof` / `POST /api/msprof/analyze` / `cli.py msprof` | 按真实读写字节数在实测 910B4 曲线上对数线性插值算 $T_{\min}$（区分 `cold_l2` vs `warm_l2`），杜绝用 910B3 纸面带宽误判达成率 |
+| **Tier-5 CANN 头文件真值检索** | `lookup_cann_header` / `GET /api/header` / `cli.py header` | 直接核对 CANN 9.2.1 头文件真实函数重载、结构体字段与 `Ascend910B4.ini` 指令 dtype 支持，消灭 API 幻觉 |
+| **条件因果规则卡 & 跨算子 Motif 迁移** | `match_causal_rules` / `GET /api/rules` / `cli.py rules` | 按 `<Precondition, Motif, Bottleneck, Action, Pitfall>` 匹配规则，实现跨算子策略迁移 |
+| **结构化实验记忆 & 反事实禁忌库** | `record_experiment` / `query_experiments` / `compare_experiments` / `get_case_leaderboard` | 记录每轮成败与回滚原因、逐 Shape 对比回归点、维护 50 测评点逐点冠军榜 |
+| **五路混合检索 + Code Graph** | `search_cann_docs` / `search_ascend_code` / `find_api_usage` / `search_errors` / `read_document` | FTS5/BM25 + 384 维向量 + 结构化 SQL 过滤 + Code Graph + 硬件/CANN 兼容与证据分级重排 |
+
+---
 
 ## 快速开始（任意 Linux / 910B4 机器）
 
 ```bash
 git clone https://github.com/supermeipork/ascend-operator-rag.git
 cd ascend-operator-rag
-pip install numpy requests PyYAML   # 仅需这 3 个轻量依赖（也可直接用系统自带）
+pip install numpy requests PyYAML
 
-# 构建本地统一 SQLite 索引（FTS5 + 向量 + Code Graph + 历史实验库）
+# 1. 构建统一 SQLite 索引（FTS5 + 向量 + Code Graph + Tier-5 CANN 9.2.1 头文件 + 因果规则 + 历史实验库）
 python3 src/ascend_rag/cli.py ingest --rebuild
 
-# 验证端到端 10 项评测
+# 2. 运行端到端 10 项测试 + 50 题 RAG 量化评测（Recall@5 / Recall@10 / MRR）
 python3 tests/test_rag_eval.py
+python3 tests/eval_rag_metrics.py
 ```
 
-## Agent 调用接口（全部位于 `integrations/`，按需手动接入）
+## Agent 调用接口（全部保留在 `integrations/`，按需自行接入）
 
-1. **DSH (`dsh`)**
-   - MCP (stdio)：参考 `integrations/dsh/cordis.patch.stdio.yml`
-   - MCP (Streamable HTTP)：先跑 `python3 src/ascend_rag/cli.py serve --port 8765`，再参考 `integrations/dsh/cordis.patch.http.yml`
-   - DSH Skill 模板：`integrations/dsh/ascend-op-rag.md`
-2. **Pi (`pi` / `@mariozechner/pi-coding-agent`)**
-   - 原生 TypeScript Extension：`integrations/pi/ascend-op-rag.ts`（注册 13 个 `ascend_*` 工具，支持 `ASCEND_RAG_URL` / `ASCEND_RAG_ROOT`）
-   - Pi Skill：`integrations/pi/SKILL.md`
-3. **Codex / Claude Code / 通用 MCP**
-   - `integrations/codex/config.toml.snippet`、`integrations/claude/mcp.json`
-4. **REST HTTP API + OpenAPI 3.1 + Streamable HTTP MCP (`/mcp`)**
-   ```bash
-   python3 src/ascend_rag/cli.py serve --host 127.0.0.1 --port 8765
-   # GET  http://127.0.0.1:8765/llms.txt
-   # GET  http://127.0.0.1:8765/openapi.json
-   # GET  http://127.0.0.1:8765/api/search?q=DataCopyPad&format=md
-   # POST http://127.0.0.1:8765/mcp
-   ```
-5. **CLI**
-   ```bash
-   python3 src/ascend_rag/cli.py discover --format json
-   python3 src/ascend_rag/cli.py search "PadV3Grad bank conflict 32B" --soc Ascend910B4 --cann 9.1.0
-   python3 src/ascend_rag/cli.py api DataCopyPad --soc Ascend910B4
-   python3 src/ascend_rag/cli.py code "TilingData" --operator PadV3Grad
-   python3 src/ascend_rag/cli.py msprof --operator PadV3Grad --case-name case_17 --actual-us 42.3 --read-bytes 16777216 --write-bytes 16777216 --metrics-json '{"mte2_ratio":0.72,"vec_ratio":0.25,"scalar_ratio":0.45}'
-   python3 src/ascend_rag/cli.py index-repo /path/to/operator-repo --operator PadV3Grad
-   python3 src/ascend_rag/cli.py sync-zmd --domain ops --technology ascendc --limit 50
-   ```
+- **MCP Server（18 个专业工具）**：
+  - stdio：`python3 src/ascend_rag/mcp_server.py`
+  - Streamable HTTP + REST + OpenAPI 3.1：`python3 src/ascend_rag/cli.py serve --host 127.0.0.1 --port 8765`（MCP 端点 `POST /mcp`）
+- **DSH (`dsh`)**：`integrations/dsh/cordis.patch.stdio.yml` / `cordis.patch.http.yml` + Skill `integrations/dsh/ascend-op-rag.md`
+- **Pi (`pi`)**：原生 TS 扩展 `integrations/pi/ascend-op-rag.ts`（16 个 `ascend_*` 原生工具）+ Skill `integrations/pi/SKILL.md`
+- **Codex / Claude Code**：`integrations/codex/config.toml.snippet`、`integrations/claude/mcp.json`
+- **CLI 示例**：
+  ```bash
+  python3 src/ascend_rag/cli.py brief --operator PadV3Grad --case-name case_17 --shape 1x16x18x3840 --dtype fp16 --actual-us 65.0 --read-bytes 16777216 --write-bytes 16777216 --metrics-json '{"bank_conflict_ratio":0.35,"scalar_ratio":0.45}'
+  python3 src/ascend_rag/cli.py header DataCopyExtParams
+  python3 src/ascend_rag/cli.py header Intrinsic_vtranspose
+  python3 src/ascend_rag/cli.py rules --bottleneck bank_conflict
+  python3 src/ascend_rag/cli.py search "DataCopyPad stride gap" --soc Ascend910B4 --cann 9.2.1
+  ```

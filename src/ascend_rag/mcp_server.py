@@ -21,6 +21,76 @@ from ascend_rag.service import AscendRAGService, format_as_markdown  # noqa: E40
 
 MCP_TOOLS: list[dict[str, Any]] = [
     {
+        "name": "build_optimization_brief",
+        "description": (
+            "FIRST-PRINCIPLES ENTRY POINT: Pass the current Hardware State Vector (operator, case_name, shape, dtype, "
+            "actual_us, read_bytes, write_bytes, flops, msprof_metrics/msprof_path, motif) and receive a compressed, "
+            "zero-noise Decision Brief combining: (1) Empirically calibrated 910B4 Size-Aware Roofline T_min & headroom, "
+            "(2) Anti-Retrieval Tabu List of failed/rolled-back experiments (DO NOT REPEAT), (3) Cross-operator Motif "
+            "Causal Rules, (4) Tier-5 CANN 9.2.1 real header & Ascend910B4.ini guardrails, and (5) Prioritized hypotheses."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "operator": {"type": "string"},
+                "case_name": {"type": "string"},
+                "shape": {"type": "string"},
+                "dtype": {"type": "string", "default": "fp16"},
+                "motif": {"type": "string", "enum": ["elementwise", "reduction", "transpose", "gather_scatter", "pad_window", "matmul_cv", "scan_dp", "general"]},
+                "soc": {"type": "string"},
+                "cann_version": {"type": "string"},
+                "actual_us": {"type": "number"},
+                "read_bytes": {"type": "integer"},
+                "write_bytes": {"type": "integer"},
+                "flops": {"type": "number"},
+                "compute_unit": {"type": "string", "enum": ["vector", "cube"], "default": "vector"},
+                "cache_mode": {"type": "string", "enum": ["cold_l2", "warm_l2"], "default": "cold_l2"},
+                "msprof_metrics": {"type": "object"},
+                "msprof_path": {"type": "string"},
+                "relevant_apis": {"type": "array", "items": {"type": "string"}},
+                "notes": {"type": "string"},
+                "format": {"type": "string", "enum": ["md", "json"], "default": "md"},
+            },
+            "required": ["operator"],
+        },
+    },
+    {
+        "name": "lookup_cann_header",
+        "description": (
+            "Tier-5 Executable Ground Truth lookup against REAL CANN 9.2.1 AscendC C++ headers (8,703 __aicore__ APIs, "
+            "2,166 structs, 263 enums) and official Ascend910B4.ini intrinsic dtype maps (e.g. DataCopyExtParams, "
+            "DataCopyPad, SetFlag, Intrinsic_vadd, Intrinsic_vtranspose)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Exact API/struct/enum/intrinsic name or search text"},
+                "kind": {"type": "string", "enum": ["api", "struct", "enum", "intrinsic_dtype"]},
+                "limit": {"type": "integer", "default": 10},
+                "format": {"type": "string", "enum": ["md", "json"], "default": "json"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "match_causal_rules",
+        "description": (
+            "Match structured Conditional Causal Rule Cards (Precondition -> Action -> Pitfall -> Expected Effect) "
+            "by Algorithmic Motif and Hardware Bottleneck, enabling cross-operator optimization transfer."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "operator": {"type": "string"},
+                "motif": {"type": "string"},
+                "bottleneck": {"type": "string"},
+                "query": {"type": "string"},
+                "limit": {"type": "integer", "default": 8},
+                "format": {"type": "string", "enum": ["md", "json"], "default": "json"},
+            },
+        },
+    },
+    {
         "name": "search_cann_docs",
         "description": (
             "5-way hybrid search across local Ascend corpus (1,073 docs, hardware baselines, anti-regression guides) "
@@ -319,7 +389,13 @@ MCP_TOOLS: list[dict[str, Any]] = [
 def call_tool(svc: AscendRAGService, name: str, args: dict[str, Any]) -> str:
     fmt = args.pop("format", "md")
 
-    if name == "search_cann_docs":
+    if name == "build_optimization_brief":
+        data = svc.build_optimization_brief(**args)
+    elif name == "lookup_cann_header":
+        data = svc.lookup_cann_header(**args)
+    elif name == "match_causal_rules":
+        data = svc.match_causal_rules(**args)
+    elif name == "search_cann_docs":
         data = svc.search_cann_docs(**args)
     elif name == "search_ascend_code":
         data = svc.search_ascend_code(**args)

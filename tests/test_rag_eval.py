@@ -40,6 +40,9 @@ def run_all_tests() -> None:
     assert_true(li["error_signatures"] >= 150, f"Error signatures indexed: {li['error_signatures']}")
     assert_true(li["experiments"] >= 5, f"Historical experiments imported: {li['experiments']} ({li['experiment_shape_records']} shape rows)")
     assert_true(li["code_symbols"] >= 50, f"Code Graph symbols extracted: {li['code_symbols']} ({li['code_edges']} edges)")
+    assert_true(li["tier5_cann_header_truth"] >= 5000, f"Tier-5 CANN 9.2.1 header truth entries: {li['tier5_cann_header_truth']}")
+    assert_true(li["causal_rule_cards"] >= 20, f"Causal Rule Cards loaded: {li['causal_rule_cards']}")
+    assert_true(li["empirical_910b4_calibrated"] is True, "Empirical 910B4 calibration JSON active")
     assert_true((zf.get("total_cards") or 0) > 30000, f"ZMD Wiki federated live cards: {zf.get('total_cards')}")
 
     print("\n2. Testing 5-way Hybrid Search + Hardware/CANN Compat Reranking...")
@@ -146,9 +149,9 @@ def run_all_tests() -> None:
     assert_true(proc.returncode == 0, f"MCP stdio exited cleanly (rc={proc.returncode})")
     lines = [json.loads(l) for l in proc.stdout.strip().splitlines() if l.strip()]
     assert_true(len(lines) == 3, f"Received 3 JSON-RPC responses")
-    assert_true(len(lines[1]["result"]["tools"]) == 15, f"Exposed {len(lines[1]['result']['tools'])} MCP tools")
+    assert_true(len(lines[1]["result"]["tools"]) == 18, f"Exposed {len(lines[1]['result']['tools'])} MCP tools")
 
-    print("\n10. Testing HTTP REST API + OpenAPI 3.1 + Streamable HTTP MCP (/mcp)...")
+    print("\n10. Testing HTTP REST API + OpenAPI 3.1 + Streamable HTTP MCP (/mcp) + /api/brief...")
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(svc, "127.0.0.1", 0))
     port = server.server_address[1]
     t = threading.Thread(target=server.serve_forever, daemon=True)
@@ -158,6 +161,23 @@ def run_all_tests() -> None:
         assert_true(r_health["status"] == "ok", "GET /health OK")
         r_oa = requests.get(f"http://127.0.0.1:{port}/openapi.json", timeout=5).json()
         assert_true(r_oa["openapi"] == "3.1.0", "GET /openapi.json valid OpenAPI 3.1")
+        r_hdr = requests.get(f"http://127.0.0.1:{port}/api/header", params={"q": "DataCopyExtParams"}, timeout=5).json()
+        assert_true(r_hdr["count"] >= 1, f"GET /api/header DataCopyExtParams OK ({r_hdr['count']} hits)")
+        r_brief = requests.post(
+            f"http://127.0.0.1:{port}/api/brief?format=md",
+            json={
+                "operator": "PadV3Grad",
+                "case_name": "case_17",
+                "shape": "1x16x18x3840",
+                "dtype": "fp16",
+                "actual_us": 65.0,
+                "read_bytes": 16777216,
+                "write_bytes": 16777216,
+                "msprof_metrics": {"bank_conflict_ratio": 0.35, "scalar_ratio": 0.45},
+            },
+            timeout=15,
+        )
+        assert_true(r_brief.status_code == 200 and "Optimization Decision Brief" in r_brief.text and "+256B" in r_brief.text, "POST /api/brief?format=md synthesized Zero-Noise Brief with 910B4 bank rule")
         r_s = requests.get(f"http://127.0.0.1:{port}/api/search", params={"q": "Ascend910B4 UB", "zmd": "0", "format": "md"}, timeout=10)
         assert_true(r_s.status_code == 200 and "Ascend910B4" in r_s.text, "GET /api/search?format=md OK")
         r_mcp = requests.post(
@@ -165,7 +185,7 @@ def run_all_tests() -> None:
             json={"jsonrpc": "2.0", "id": 99, "method": "tools/list"},
             timeout=5,
         ).json()
-        assert_true(len(r_mcp["result"]["tools"]) == 15, "POST /mcp Streamable HTTP MCP OK (15 tools)")
+        assert_true(len(r_mcp["result"]["tools"]) == 18, "POST /mcp Streamable HTTP MCP OK (18 tools)")
     finally:
         server.shutdown()
         server.server_close()

@@ -1,0 +1,252 @@
+{
+  "soc": "Ascend910B4",
+  "cann_version": "9.2.1",
+  "device_name": "Ascend910B4",
+  "measured_at": "2026-12-09T15:42:33Z",
+  "official_silicon_spec": {
+    "npu_arch": "2201",
+    "aic_count": 20,
+    "aiv_count": 40,
+    "cube_freq_mhz": 1500,
+    "hbm_bytes": 34359738368,
+    "l2_bytes": 100663296,
+    "ub_bytes_per_aiv": 196608,
+    "l1_bytes_per_aic": 524288,
+    "l0a_bytes": 65536,
+    "l0b_bytes": 65536,
+    "l0c_bytes": 131072,
+    "ub_block_bytes": 32,
+    "ub_bank_size_bytes": 4096,
+    "ub_bank_num": 64,
+    "ub_bank_group_num": 16,
+    "ub_bank_group_stride_bytes": 512
+  },
+  "launch_floor": {
+    "copy_64b_event_us": 98.7,
+    "copy_64b_p10_us": 95.78,
+    "add_64b_event_us": 76.68,
+    "async_dispatch_avg_us": 22.494,
+    "pure_device_copy_floor_us": 0.88,
+    "pure_device_vector_floor_us": 1.58,
+    "host_sync_dispatch_us": 74.06
+  },
+  "hbm_bandwidth_curve_cold_l2": [
+    {
+      "tensor_bytes": 4096,
+      "rw_bytes": 8192,
+      "median_us": 1.02,
+      "p10_us": 0.78,
+      "gbs": 8.03
+    },
+    {
+      "tensor_bytes": 16384,
+      "rw_bytes": 32768,
+      "median_us": 0.88,
+      "p10_us": 0.8,
+      "gbs": 37.24
+    },
+    {
+      "tensor_bytes": 65536,
+      "rw_bytes": 131072,
+      "median_us": 1.04,
+      "p10_us": 1.0,
+      "gbs": 126.03
+    },
+    {
+      "tensor_bytes": 262144,
+      "rw_bytes": 524288,
+      "median_us": 1.46,
+      "p10_us": 1.42,
+      "gbs": 359.1
+    },
+    {
+      "tensor_bytes": 1048576,
+      "rw_bytes": 2097152,
+      "median_us": 7.44,
+      "p10_us": 7.22,
+      "gbs": 281.88
+    },
+    {
+      "tensor_bytes": 4194304,
+      "rw_bytes": 8388608,
+      "median_us": 21.6,
+      "p10_us": 21.42,
+      "gbs": 388.36
+    },
+    {
+      "tensor_bytes": 16777216,
+      "rw_bytes": 33554432,
+      "median_us": 81.98,
+      "p10_us": 81.3,
+      "gbs": 409.3
+    },
+    {
+      "tensor_bytes": 67108864,
+      "rw_bytes": 134217728,
+      "median_us": 294.76,
+      "p10_us": 294.16,
+      "gbs": 455.35
+    },
+    {
+      "tensor_bytes": 134217728,
+      "rw_bytes": 268435456,
+      "median_us": 501.08,
+      "p10_us": 500.22,
+      "gbs": 535.71
+    },
+    {
+      "tensor_bytes": 268435456,
+      "rw_bytes": 536870912,
+      "median_us": 918.9,
+      "p10_us": 918.42,
+      "gbs": 584.25
+    }
+  ],
+  "l2_bandwidth_curve_warm_l2": [
+    {
+      "tensor_bytes": 4096,
+      "rw_bytes": 8192,
+      "median_us": 100.98,
+      "p10_us": 97.9,
+      "gbs": 0.08
+    },
+    {
+      "tensor_bytes": 16384,
+      "rw_bytes": 32768,
+      "median_us": 101.4,
+      "p10_us": 97.92,
+      "gbs": 0.32
+    },
+    {
+      "tensor_bytes": 65536,
+      "rw_bytes": 131072,
+      "median_us": 100.98,
+      "p10_us": 97.48,
+      "gbs": 1.3
+    },
+    {
+      "tensor_bytes": 262144,
+      "rw_bytes": 524288,
+      "median_us": 100.52,
+      "p10_us": 98.18,
+      "gbs": 5.22
+    },
+    {
+      "tensor_bytes": 1048576,
+      "rw_bytes": 2097152,
+      "median_us": 72.28,
+      "p10_us": 69.66,
+      "gbs": 29.01
+    },
+    {
+      "tensor_bytes": 4194304,
+      "rw_bytes": 8388608,
+      "median_us": 72.02,
+      "p10_us": 69.42,
+      "gbs": 116.48
+    },
+    {
+      "tensor_bytes": 16777216,
+      "rw_bytes": 33554432,
+      "median_us": 72.0,
+      "p10_us": 68.8,
+      "gbs": 466.03
+    },
+    {
+      "tensor_bytes": 67108864,
+      "rw_bytes": 134217728,
+      "median_us": 233.26,
+      "p10_us": 230.66,
+      "gbs": 575.4
+    },
+    {
+      "tensor_bytes": 134217728,
+      "rw_bytes": 268435456,
+      "median_us": 442.24,
+      "p10_us": 441.34,
+      "gbs": 606.99
+    },
+    {
+      "tensor_bytes": 268435456,
+      "rw_bytes": 536870912,
+      "median_us": 859.2,
+      "p10_us": 857.08,
+      "gbs": 624.85
+    }
+  ],
+  "empirical_peaks": {
+    "hbm_effective_gbs_cold_l2": 584.25,
+    "l2_effective_gbs_warm_l2": 624.85,
+    "vector_triad_fp16_gbs": 526.37,
+    "vector_exp_16m_fp32_us": 231.44,
+    "cube_matmul_4096_fp16_tflops": 235.08,
+    "cube_matmul_4096_bf16_tflops": 234.61,
+    "aicore_vector_hbm_cold_gbs": 527.93,
+    "aicore_vector_l2_warm_gbs": 670.2
+  },
+  "aicore_vector_add_cold_l2": [
+    {
+      "tensor_bytes": 4096,
+      "rw_bytes": 12288,
+      "median_us": 2.04,
+      "p10_us": 1.66,
+      "gbs": 6.02
+    },
+    {
+      "tensor_bytes": 16384,
+      "rw_bytes": 49152,
+      "median_us": 1.58,
+      "p10_us": 1.5,
+      "gbs": 31.11
+    },
+    {
+      "tensor_bytes": 65536,
+      "rw_bytes": 196608,
+      "median_us": 2.22,
+      "p10_us": 2.04,
+      "gbs": 88.56
+    },
+    {
+      "tensor_bytes": 262144,
+      "rw_bytes": 786432,
+      "median_us": 3.96,
+      "p10_us": 3.72,
+      "gbs": 198.59
+    },
+    {
+      "tensor_bytes": 1048576,
+      "rw_bytes": 3145728,
+      "median_us": 9.74,
+      "p10_us": 9.58,
+      "gbs": 322.97
+    },
+    {
+      "tensor_bytes": 4194304,
+      "rw_bytes": 12582912,
+      "median_us": 35.36,
+      "p10_us": 35.18,
+      "gbs": 355.85
+    },
+    {
+      "tensor_bytes": 16777216,
+      "rw_bytes": 50331648,
+      "median_us": 137.08,
+      "p10_us": 136.72,
+      "gbs": 367.17
+    },
+    {
+      "tensor_bytes": 67108864,
+      "rw_bytes": 201326592,
+      "median_us": 443.16,
+      "p10_us": 433.82,
+      "gbs": 454.3
+    },
+    {
+      "tensor_bytes": 134217728,
+      "rw_bytes": 402653184,
+      "median_us": 762.7,
+      "p10_us": 753.5,
+      "gbs": 527.93
+    }
+  ]
+}

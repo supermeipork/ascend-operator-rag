@@ -35,6 +35,40 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--format", choices=["md", "json"], default="md", help="Output format (default: md for minimal tokens)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    # brief (Hardware State Vector -> Zero-Noise Decision Brief)
+    sp = sub.add_parser("brief", parents=[shared], help="Synthesize Zero-Noise Optimization Decision Brief from Hardware State Vector")
+    sp.add_argument("--operator", required=True)
+    sp.add_argument("--case-name", default="")
+    sp.add_argument("--shape", default="")
+    sp.add_argument("--dtype", default="fp16")
+    sp.add_argument("--motif")
+    sp.add_argument("--soc")
+    sp.add_argument("--cann")
+    sp.add_argument("--actual-us", type=float)
+    sp.add_argument("--read-bytes", type=int)
+    sp.add_argument("--write-bytes", type=int)
+    sp.add_argument("--flops", type=float)
+    sp.add_argument("--compute-unit", choices=["vector", "cube"], default="vector")
+    sp.add_argument("--cache-mode", choices=["cold_l2", "warm_l2"], default="cold_l2")
+    sp.add_argument("--msprof-path")
+    sp.add_argument("--metrics-json")
+    sp.add_argument("--apis", help="Comma-separated relevant API names")
+    sp.add_argument("--notes", default="")
+
+    # header (Tier-5 CANN 9.2.1 header & Ascend910B4.ini truth)
+    sp = sub.add_parser("header", parents=[shared], help="Lookup Tier-5 CANN 9.2.1 C++ header declarations & Ascend910B4.ini intrinsic dtypes")
+    sp.add_argument("query")
+    sp.add_argument("--kind", choices=["api", "struct", "enum", "intrinsic_dtype"])
+    sp.add_argument("--limit", type=int, default=10)
+
+    # rules (Conditional Causal Rule Cards)
+    sp = sub.add_parser("rules", parents=[shared], help="Match Conditional Causal Rule Cards by Motif & Bottleneck")
+    sp.add_argument("query", nargs="?", default="")
+    sp.add_argument("--operator", default="")
+    sp.add_argument("--motif")
+    sp.add_argument("--bottleneck")
+    sp.add_argument("--limit", type=int, default=8)
+
     # ingest
     sp = sub.add_parser("ingest", parents=[shared], help="Ingest local Ascend corpus, benchmarks, cases, errors & build Code Graph + Vectors")
     sp.add_argument("--rebuild", action="store_true", help="Rebuild local tables before ingesting")
@@ -183,7 +217,36 @@ def main(argv: list[str] | None = None) -> int:
     svc = AscendRAGService(cfg)
     fmt = args.format
 
-    if args.cmd == "ingest":
+    if args.cmd == "brief":
+        metrics = json.loads(args.metrics_json) if args.metrics_json else None
+        apis = [x.strip() for x in args.apis.split(",") if x.strip()] if args.apis else None
+        _emit(
+            svc.build_optimization_brief(
+                operator=args.operator,
+                case_name=args.case_name,
+                shape=args.shape,
+                dtype=args.dtype,
+                motif=args.motif,
+                soc=args.soc,
+                cann_version=args.cann,
+                actual_us=args.actual_us,
+                read_bytes=args.read_bytes,
+                write_bytes=args.write_bytes,
+                flops=args.flops,
+                compute_unit=args.compute_unit,
+                cache_mode=args.cache_mode,
+                msprof_metrics=metrics,
+                msprof_path=args.msprof_path,
+                relevant_apis=apis,
+                notes=args.notes,
+            ),
+            fmt,
+        )
+    elif args.cmd == "header":
+        _emit(svc.lookup_cann_header(args.query, kind=args.kind, limit=args.limit), fmt)
+    elif args.cmd == "rules":
+        _emit(svc.match_causal_rules(operator=args.operator, motif=args.motif, bottleneck=args.bottleneck, query=args.query, limit=args.limit), fmt)
+    elif args.cmd == "ingest":
         _emit(svc.rebuild_index(rebuild=args.rebuild), "json")
     elif args.cmd == "discover":
         _emit(svc.discover_sources(include_zmd_remote=not args.offline), fmt)

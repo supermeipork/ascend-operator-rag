@@ -1,24 +1,29 @@
-# Unified Ascend Operator Intelligence RAG Configuration
+# Unified Ascend Operator Intelligence RAG Configuration (Calibrated on real Ascend910B4 + CANN 9.2.1)
 project_name: ascend-operator-rag
-version: "1.0.0"
+version: "2.0.0"
 
-# Default target environment (used for hardware/version compatibility filtering & Roofline)
+# Default target environment (verified on ssh nb: Ascend910B4, NpuArch=2201, CANN 9.2.1)
 target:
   soc: Ascend910B4
   soc_family: Ascend910B
-  cann_version: "9.1.0"
+  cann_version: "9.2.1"
   cann_major: "9"
   compiler: BiSheng
   language: AscendC
 
-# Data paths (relative to project root unless absolute)
+# Data paths (all relative to project root for 100% portability across machines)
 paths:
   db_path: storage/rag.db
   profiles_dir: storage/profiles
   local_rag_source: vendor/ascend-operator-rag-codex
+  hardware_baselines_dir: corpus/hardware_baselines
+  cann_api_truth_json: corpus/hardware_baselines/cann-9.2.1-api-truth.json
+  platform_ini: corpus/hardware_baselines/Ascend910B4.ini
+  calibration_json: corpus/hardware_baselines/ascend910b4-empirical-calibration.json
+  zmd_curated_dir: corpus/zmd_curated
   extra_corpus_dirs:
     - corpus/hardware_baselines
-  # Optional local operator source repos to index into Code Graph
+    - corpus/zmd_curated
   code_repos: []
 
 # ZMD Wiki federation (30+ Ascend/CANN knowledge bases, 35,156+ cards)
@@ -26,76 +31,105 @@ zmd_wiki:
   enabled: true
   base_url: "https://wiki.zhongmengdong.tech"
   timeout_sec: 12
-  cache_ttl_hours: 168   # 7 days local SQLite cache
+  cache_ttl_hours: 168
   default_limit: 6
-  auto_ingest_read_cards: true  # Cache full read cards into local FTS5 + vector index
+  auto_ingest_read_cards: true
 
-# Hybrid Retrieval weights
+# Hybrid Retrieval & Optional Neural Embedding/Reranker APIs
 retrieval:
   enable_zmd_federation: true
   enable_semantic_vector: true
   vector_dim: 384
-  # Optional external OpenAI-compatible embedding endpoint (leave empty for zero-dep local numpy vector engine)
+  # Optional external OpenAI-compatible embedding / reranker APIs (leave empty for zero-dep local numpy)
   embedding_api_url: ""
   embedding_api_key_env: "OPENAI_API_KEY"
   embedding_model: ""
+  reranker_api_url: ""
+  reranker_api_key_env: "OPENAI_API_KEY"
+  reranker_model: ""
   weights:
     lexical_bm25: 0.30
     semantic_vector: 0.20
-    zmd_remote: 0.25
-    evidence_quality: 0.15
-    hardware_compat: 0.10
+    zmd_remote: 0.22
+    evidence_quality: 0.16
+    hardware_compat: 0.12
 
-# Hardware Roofline profiles (editable after measuring your exact machine!)
+# Hardware Roofline profiles (Ascend910B4 empirically calibrated on real device + official Ascend910B4.ini!)
 hardware_profiles:
   Ascend910B4:
     soc_family: Ascend910B
+    npu_arch: "2201"
     aic_count: 20
     aiv_count: 40
-    ub_bytes_per_aiv: 196608       # 192 KB
+    cube_freq_mhz: 1500
+    ub_bytes_per_aiv: 196608       # 192 KB (verified Ascend910B4.ini)
     l1_bytes_per_aic: 524288       # 512 KB
-    hbm_peak_gbs: 1200.0           # Paper peak ~1.2 TB/s
-    hbm_effective_gbs: 960.0       # Typical achievable ~80% HBM bandwidth (calibrate on your 910B4)
-    fp16_cube_tflops: 280.0
-    fp16_vector_tflops: 17.5
-    fp32_vector_tflops: 8.75
-    min_launch_us: 3.5             # Typical kernel launch floor
+    l0a_bytes: 65536
+    l0b_bytes: 65536
+    l0c_bytes: 131072
+    l2_bytes: 100663296            # 96 MiB L2 cache (verified Ascend910B4.ini)
+    hbm_bytes: 34359738368         # 32 GiB HBM
+    hbm_peak_gbs: 800.0            # 910B4 32GB SKU paper HBM peak
+    hbm_effective_gbs: 584.25      # Empirically measured 256MB cold-L2 copy on real 910B4
+    aicore_hbm_effective_gbs: 527.93 # Empirically measured 128MB cold-L2 AI Core vector add
+    l2_effective_gbs: 670.20       # Empirically measured warm-L2 AI Core vector add
+    fp16_cube_tflops: 235.08       # Empirically measured 4096^3 FP16 GEMM on real 910B4
+    bf16_cube_tflops: 234.61       # Empirically measured 4096^3 BF16 GEMM on real 910B4
+    fp16_vector_tflops: 15.36      # 40 AIV * 128 fp16/cycle * 1.5 GHz * 2 FMA
+    fp32_vector_tflops: 7.68       # 40 AIV * 64 fp32/cycle * 1.5 GHz * 2 FMA
+    min_launch_us: 1.58            # Empirically measured queued pure-device AI Core vector floor
+    min_copy_us: 0.88              # Empirically measured queued pure-device copy floor
+    host_dispatch_us: 74.06        # Unqueued host-sync dispatch overhead
     align_bytes: 32
     burst_bytes: 256
-    bank_count: 32
+    bank_count: 64                 # ubbank_num=64 (verified Ascend910B4.ini)
+    bank_group_count: 16           # ubbank_group_num=16 -> 16*32B = 512B bank-group wrap!
     bank_width_bytes: 32
+    bank_group_stride_bytes: 512
   Ascend910B3:
     soc_family: Ascend910B
+    npu_arch: "2201"
     aic_count: 20
     aiv_count: 40
     ub_bytes_per_aiv: 196608
     l1_bytes_per_aic: 524288
+    l2_bytes: 100663296
     hbm_peak_gbs: 1600.0
-    hbm_effective_gbs: 1280.0
+    hbm_effective_gbs: 1200.0
+    aicore_hbm_effective_gbs: 1050.0
+    l2_effective_gbs: 1400.0
     fp16_cube_tflops: 313.0
     fp16_vector_tflops: 19.6
     fp32_vector_tflops: 9.8
-    min_launch_us: 3.5
+    min_launch_us: 1.8
     align_bytes: 32
     burst_bytes: 256
-    bank_count: 32
+    bank_count: 64
+    bank_group_count: 16
     bank_width_bytes: 32
+    bank_group_stride_bytes: 512
   Ascend910B2:
     soc_family: Ascend910B
+    npu_arch: "2201"
     aic_count: 24
     aiv_count: 48
     ub_bytes_per_aiv: 196608
     l1_bytes_per_aic: 524288
+    l2_bytes: 201326592
     hbm_peak_gbs: 1600.0
     hbm_effective_gbs: 1280.0
+    aicore_hbm_effective_gbs: 1120.0
+    l2_effective_gbs: 1500.0
     fp16_cube_tflops: 376.0
     fp16_vector_tflops: 23.5
     fp32_vector_tflops: 11.75
-    min_launch_us: 3.5
+    min_launch_us: 1.8
     align_bytes: 32
     burst_bytes: 256
-    bank_count: 32
+    bank_count: 64
+    bank_group_count: 16
     bank_width_bytes: 32
+    bank_group_stride_bytes: 512
   Ascend910C:
     soc_family: Ascend910C
     aic_count: 40
@@ -104,23 +138,25 @@ hardware_profiles:
     l1_bytes_per_aic: 524288
     hbm_peak_gbs: 3200.0
     hbm_effective_gbs: 2560.0
+    aicore_hbm_effective_gbs: 2200.0
+    l2_effective_gbs: 3000.0
     fp16_cube_tflops: 750.0
     fp16_vector_tflops: 45.0
     fp32_vector_tflops: 22.5
-    min_launch_us: 3.5
+    min_launch_us: 1.8
     align_bytes: 32
     burst_bytes: 256
-    bank_count: 32
+    bank_count: 64
+    bank_group_count: 16
     bank_width_bytes: 32
+    bank_group_stride_bytes: 512
 
-# Optional verification / benchmark runner hooks (override via env or tool arguments)
 runner:
   allow_exec: true
   default_timeout_sec: 180
   correctness_cmd: ""
   benchmark_cmd: ""
 
-# HTTP Server settings
 http:
   host: "127.0.0.1"
   port: 8765
