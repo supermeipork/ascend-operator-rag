@@ -64,7 +64,7 @@ hardware_profiles:
     npu_arch: "2201"
     aic_count: 20
     aiv_count: 40
-    cube_freq_mhz: 1500
+    cube_freq_mhz: 1650            # Real msprof op OpBasicInfo Rated Freq = 1650 MHz on 910B4
     ub_bytes_per_aiv: 196608       # 192 KB (verified Ascend910B4.ini)
     l1_bytes_per_aic: 524288       # 512 KB
     l0a_bytes: 65536
@@ -72,10 +72,10 @@ hardware_profiles:
     l0c_bytes: 131072
     l2_bytes: 100663296            # 96 MiB L2 cache (verified Ascend910B4.ini)
     hbm_bytes: 34359738368         # 32 GiB HBM
-    hbm_peak_gbs: 800.0            # 910B4 32GB SKU paper HBM peak
-    hbm_effective_gbs: 584.25      # Empirically measured 256MB cold-L2 copy on real 910B4
-    aicore_hbm_effective_gbs: 527.93 # Empirically measured 128MB cold-L2 AI Core vector add
-    l2_effective_gbs: 670.20       # Empirically measured warm-L2 AI Core vector add
+    hbm_peak_gbs: 1200.0           # 910B4 real msprof op Add achieved 1,088 GB/s @ 0.62% L2 hit!
+    hbm_effective_gbs: 1088.0      # Real msprof op 40-AIV 2R+1W Add cold-L2 HBM ceiling
+    aicore_hbm_effective_gbs: 1088.0 # Calibrated from live CANN 9.2.1 msprof op (43.1us AICore / 46.1us Task on 48MB RW)
+    l2_effective_gbs: 1400.0       # L2-warm working set ceiling (< 96 MiB)
     fp16_cube_tflops: 235.08       # Empirically measured 4096^3 FP16 GEMM on real 910B4
     bf16_cube_tflops: 234.61       # Empirically measured 4096^3 BF16 GEMM on real 910B4
     fp16_vector_tflops: 15.36      # 40 AIV * 128 fp16/cycle * 1.5 GHz * 2 FMA

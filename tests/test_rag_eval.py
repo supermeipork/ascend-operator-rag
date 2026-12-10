@@ -138,6 +138,21 @@ def run_all_tests() -> None:
     assert_true(prof["diagnosis"]["primary_bottleneck"] in {"scalar_overhead", "memory_bound", "pipeline_bubble"}, f"Diagnosed bottleneck: {prof['diagnosis']['primary_bottleneck']}")
     assert_true(len(prof.get("rag_evidence", [])) >= 1, f"Attached {len(prof['rag_evidence'])} RAG playbooks")
 
+    # Test real CANN 9.2.1 8-CSV msprof op directory fixture captured from live 910B4!
+    real_msprof_dir = Path(__file__).resolve().parent / "fixtures" / "msprof_910b4_cann921"
+    if real_msprof_dir.is_dir():
+        real_prof = svc.analyze_msprof(
+            operator="Add",
+            case_name="live_910b4_add_48mb",
+            msprof_path=str(real_msprof_dir),
+            read_bytes=32 * 1024 * 1024,
+            write_bytes=16 * 1024 * 1024,
+            save_report=False,
+            attach_rag_evidence=False,
+        )
+        assert_true(real_prof["diagnosis"]["primary_bottleneck"] == "memory_bound", f"Real CANN 9.2.1 8-CSV msprof Add diagnosed as pure memory_bound (mte2={real_prof['pipeline_metrics']['mte2_ratio']})")
+        assert_true(real_prof["roofline"]["actual_us"] == 46.1, f"Real msprof Task Duration parsed accurately: {real_prof['roofline']['actual_us']}us")
+
     print("\n9. Testing MCP stdio JSON-RPC 2.0 Protocol...")
     mcp_script = Path(__file__).resolve().parents[1] / "src" / "ascend_rag" / "mcp_server.py"
     reqs = "\n".join([

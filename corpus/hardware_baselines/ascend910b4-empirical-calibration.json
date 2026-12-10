@@ -19,7 +19,8 @@
     "ub_bank_size_bytes": 4096,
     "ub_bank_num": 64,
     "ub_bank_group_num": 16,
-    "ub_bank_group_stride_bytes": 512
+    "ub_bank_group_stride_bytes": 512,
+    "rated_freq_mhz_measured_msprof": 1650
   },
   "launch_floor": {
     "copy_64b_event_us": 98.7,
@@ -182,7 +183,9 @@
     "cube_matmul_4096_fp16_tflops": 235.08,
     "cube_matmul_4096_bf16_tflops": 234.61,
     "aicore_vector_hbm_cold_gbs": 527.93,
-    "aicore_vector_l2_warm_gbs": 670.2
+    "aicore_vector_l2_warm_gbs": 670.2,
+    "msprof_aicore_hbm_effective_gbs": 1088.0,
+    "ascendc_datacopy_1r1w_40aiv_gbs": 643.4
   },
   "aicore_vector_add_cold_l2": [
     {
@@ -248,5 +251,81 @@
       "p10_us": 753.5,
       "gbs": 527.93
     }
-  ]
+  ],
+  "msprof_op_verified_add_48mb": {
+    "op_name": "Add_high_performance",
+    "rw_bytes": 50331648,
+    "block_dim": 40,
+    "current_freq_mhz": 1650,
+    "rated_freq_mhz": 1650,
+    "task_duration_us": 46.1,
+    "aicore_median_us": 43.11,
+    "mte2_ratio": 0.9715,
+    "mte3_ratio": 0.2617,
+    "vec_ratio": 0.0389,
+    "scalar_ratio": 0.0306,
+    "l2_total_hit_rate_pct": 0.6223,
+    "chip_wide_effective_hbm_gbs": 1088.0
+  },
+  "ascendc_silicon_microbenchmarks": {
+    "measured_with": "bisheng -x asc --npu-arch=dav-2201 -O2 (CANN 9.2.1 on Ascend910B4)",
+    "bank_conflict_sweep_2000x32KB_us": {
+      "+0B": 345.15,
+      "+32B": 343.685,
+      "+64B": 343.71,
+      "+128B": 343.73,
+      "+256B": 189.71,
+      "+512B": 343.69,
+      "+768B": 189.765,
+      "+1024B": 343.67,
+      "speedup_at_256B_vs_0B": 1.819,
+      "verified_period_bytes": 512
+    },
+    "sync_overhead_4000iters_us": {
+      "pipe_barrier_v": 103.255,
+      "setflag_waitflag": 103.225,
+      "pipe_barrier_all": 139.65,
+      "tque_enque_deque": 260.95,
+      "pipe_barrier_all_penalty_pct": 35.25,
+      "tque_vs_setflag_ratio": 2.528
+    },
+    "dma_granularity_128mb_40aiv_cold_l2": {
+      "datacopy_256B": {
+        "us": 1703.107,
+        "gbs": 157.62
+      },
+      "datacopy_1KB": {
+        "us": 593.36,
+        "gbs": 452.4
+      },
+      "datacopy_4KB": {
+        "us": 433.18,
+        "gbs": 619.69
+      },
+      "datacopy_16KB": {
+        "us": 417.213,
+        "gbs": 643.4
+      },
+      "datacopy_32KB": {
+        "us": 417.627,
+        "gbs": 642.76
+      },
+      "datacopypad_16KB_aln": {
+        "us": 417.12,
+        "gbs": 643.54
+      },
+      "datacopypad_16KB_mis2B": {
+        "us": 434.413,
+        "gbs": 617.93
+      },
+      "datacopypad_4KB_mis2B": {
+        "us": 468.767,
+        "gbs": 572.64
+      },
+      "datacopypad_256B_mis2B": {
+        "us": 2035.053,
+        "gbs": 131.91
+      }
+    }
+  }
 }

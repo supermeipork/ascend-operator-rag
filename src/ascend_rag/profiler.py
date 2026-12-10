@@ -151,7 +151,7 @@ def _read_csv_numeric_columns(csv_path: Path) -> tuple[dict[str, list[float]], d
                     continue
                 kl = k.strip().lower().replace(" ", "_")
                 sv = v.strip()
-                if not sv or sv.upper() == "N/A":
+                if not sv or sv.upper() in {"N/A", "NA"}:
                     continue
                 try:
                     num_cols.setdefault(kl, []).append(float(sv.rstrip("%")))
@@ -296,15 +296,17 @@ def analyze_msprof(
     use_warm_l2 = (cache_mode == "warm_l2") and total_bytes > 0 and total_bytes <= l2_bytes
     ref_peak_gbs = l2_eff_gbs if use_warm_l2 else hbm_eff_gbs
 
-    # Size-aware empirical interpolation from real 910B4 microbenchmark curve!
+    # Size-aware empirical Roofline: scale by real msprof op HBM peak (1,088 GB/s) & size ramp
     emp_mem_us: float | None = None
     size_aware_gbs: float | None = None
     if calib and total_bytes > 0:
         curve = calib.get("aicore_vector_add_cold_l2") or calib.get("hbm_bandwidth_curve_cold_l2") or []
-        emp_mem_us, size_aware_gbs = interpolate_empirical_bandwidth(total_bytes, curve)
-        if use_warm_l2 and size_aware_gbs:
-            # L2-warm working set benefits up to l2_eff_gbs
-            size_aware_gbs = min(l2_eff_gbs, round(size_aware_gbs * 1.25, 2))
+        raw_t, raw_gbs = interpolate_empirical_bandwidth(total_bytes, curve)
+        if raw_gbs:
+            # Normalize torch_npu event curve saturation ratio against real msprof cycle-exact peak (1088 GB/s)
+            curve_peak = max((float(x["gbs"]) for x in curve), default=raw_gbs) or raw_gbs
+            sat_ratio = min(1.0, raw_gbs / curve_peak)
+            size_aware_gbs = round(ref_peak_gbs * max(0.05, sat_ratio), 2)
             emp_mem_us = round((total_bytes / (size_aware_gbs * 1e9)) * 1e6, 4)
 
     peak_tflops = (
@@ -352,9 +354,11 @@ def analyze_msprof(
         detected.append((min(0.95, 0.58 + (imbalance - 1.0) * 0.4), "load_imbalance"))
     if scalar >= 0.35:
         detected.append((0.64 + scalar * 0.4, "scalar_overhead"))
-    if bank_c >= 0.15:
-        detected.append((0.76 + bank_c * 0.3, "bank_conflict"))
-    if stall >= 0.25 or (max(mte2, mte3) > 0.30 and vec > 0.30 and (max(mte2, mte3) + vec) < 1.15):
+    if bank_c >= 0.15 or _norm_ratio(m.get("bankgroup_conflict_ratio")) >= 0.05:
+        detected.append((0.76 + max(bank_c, _norm_ratio(m.get("bankgroup_conflict_ratio"))) * 0.3, "bank_conflict"))
+    # Pure memory-bound saturation (e.g. mte2>=80% & vec<20%): aiv_vec_wait_ratio is just Vector waiting on full MTE2, NOT a pipeline bubble!
+    is_pure_mte_saturated = max(mte2, mte3) >= 0.80 and vec < 0.20
+    if not is_pure_mte_saturated and (stall >= 0.25 or (max(mte2, mte3) > 0.30 and vec > 0.30 and (max(mte2, mte3) + vec) < 1.15)):
         detected.append((0.66 + stall * 0.35, "pipeline_bubble"))
     if max(mte2, mte3) >= 0.45 or (mem_bound_us and (compute_bound_us is None or mem_bound_us >= compute_bound_us)):
         detected.append((max(0.55, max(mte2, mte3)), "memory_bound"))

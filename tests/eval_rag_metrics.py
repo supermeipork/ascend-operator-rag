@@ -50,7 +50,7 @@ BENCHMARK_CASES: list[dict[str, Any]] = [
     # --- Category 3: 910B4 Hardware constraints & version isolation (10) ---
     {"cat": "hardware_compat", "mode": "search", "query": "Ascend910B4 UB 192KB 40 AIV", "expect_any": ["192", "910B4", "40"]},
     {"cat": "hardware_compat", "mode": "rules", "query": "Bank Conflict 512B 256B", "bottleneck": "bank_conflict", "expect_any": ["+256B", "512B", "bank-group"]},
-    {"cat": "hardware_compat", "mode": "rules", "query": "910B4 HBM 带宽 96MB L2", "bottleneck": "memory_bound", "expect_any": ["528", "584", "96MB"]},
+    {"cat": "hardware_compat", "mode": "rules", "query": "910B4 HBM 带宽 96MB L2", "bottleneck": "memory_bound", "expect_any": ["1,088", "1088", "643.4", "96MB"]},
     {"cat": "hardware_compat", "mode": "rules", "query": "DataCopyPad stride gap 32B", "bottleneck": "alignment", "expect_any": ["gap", "DataCopyExtParams", "32B"]},
     {"cat": "hardware_compat", "mode": "header", "query": "Intrinsic_vadd", "expect_any": ["float16", "float32", "int32"]},
     {"cat": "hardware_compat", "mode": "header", "query": "Intrinsic_data_move_pad", "expect_any": ["bfloat16", "float16", "float32"]},
@@ -81,7 +81,7 @@ BENCHMARK_CASES: list[dict[str, Any]] = [
     {"cat": "brief_motif", "mode": "brief", "operator": "CustomGatherOp", "actual_us": 40.0, "read_bytes": 8388608, "write_bytes": 8388608, "metrics": {"core_min_us": 18.0, "core_max_us": 40.0}, "expect_any": ["load_imbalance", "40", "former"]},
     {"cat": "brief_motif", "mode": "brief", "operator": "TinyElemOp", "actual_us": 2.4, "read_bytes": 4096, "write_bytes": 4096, "metrics": {"mte2_ratio": 0.10}, "expect_any": ["launch_overhead", "Tiling", "InitOutput"]},
     {"cat": "brief_motif", "mode": "brief", "operator": "MatmulFused", "compute_unit": "cube", "actual_us": 200.0, "read_bytes": 33554432, "write_bytes": 33554432, "flops": 1.37e11, "metrics": {"mac_ratio": 0.78}, "expect_any": ["cube_compute", "Fixpipe", "235"]},
-    {"cat": "brief_motif", "mode": "brief", "operator": "UnknownNewNorm", "actual_us": 50.0, "read_bytes": 16777216, "write_bytes": 16777216, "metrics": {"mte2_ratio": 0.72}, "expect_any": ["reduction", "528", "DataCopy"]},
+    {"cat": "brief_motif", "mode": "brief", "operator": "UnknownNewNorm", "actual_us": 50.0, "read_bytes": 16777216, "write_bytes": 16777216, "metrics": {"mte2_ratio": 0.72}, "expect_any": ["reduction", "1,088", "643.4", "DataCopy"]},
 
     # --- Category 6: HARD Implicit Semantic / Cross-Language / Official Source Retrieval (10) ---
     {"cat": "semantic_official", "mode": "search", "query": "多个计算核写同一个输出地址怎么避免竞态和串行化慢", "expect_any": ["Atomic", "atomic", "Gather", "UB", "PadV3Grad"]},
