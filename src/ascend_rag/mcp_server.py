@@ -453,7 +453,25 @@ def call_tool(svc: AscendRAGService, name: str, args: dict[str, Any]) -> str:
     return format_as_markdown(data)
 
 
-def dispatch_jsonrpc(svc: AscendRAGService, msg: dict[str, Any]) -> dict[str, Any] | None:
+# First-Principles Minimal-Noise Tool Profile (7 surgical tools for optimal Gemini / Flash tool-selection accuracy)
+EXTREME_TOOL_NAMES = {
+    "build_optimization_brief",
+    "audit_ascendc_kernel",
+    "lookup_cann_header",
+    "search_cann_docs",
+    "read_document",
+    "record_experiment",
+    "compare_experiments",
+}
+
+
+def get_tools(profile: str = "full") -> list[dict[str, Any]]:
+    if profile == "extreme":
+        return [t for t in MCP_TOOLS if t["name"] in EXTREME_TOOL_NAMES]
+    return MCP_TOOLS
+
+
+def dispatch_jsonrpc(svc: AscendRAGService, msg: dict[str, Any], *, profile: str = "full") -> dict[str, Any] | None:
     method = msg.get("method", "")
     msg_id = msg.get("id")
 
@@ -462,14 +480,14 @@ def dispatch_jsonrpc(svc: AscendRAGService, msg: dict[str, Any]) -> dict[str, An
         result = {
             "protocolVersion": proto,
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "ascend-operator-rag", "version": "1.0.0"},
+            "serverInfo": {"name": f"ascend-operator-rag-{profile}", "version": "3.1.0"},
         }
     elif method in {"notifications/initialized", "initialized"}:
         return None
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": MCP_TOOLS}
+        result = {"tools": get_tools(profile)}
     elif method == "tools/call":
         params = msg.get("params") or {}
         tname = params.get("name", "")
@@ -494,6 +512,13 @@ def dispatch_jsonrpc(svc: AscendRAGService, msg: dict[str, Any]) -> dict[str, An
 
 
 def main() -> None:
+    profile = os.environ.get("ASCEND_RAG_MCP_PROFILE", "full")
+    for idx, arg in enumerate(sys.argv[1:]):
+        if arg == "--profile" and idx + 2 < len(sys.argv):
+            profile = sys.argv[idx + 2]
+        elif arg.startswith("--profile="):
+            profile = arg.split("=", 1)[1]
+
     svc = AscendRAGService()
     stdin = sys.stdin.buffer
     stdout = sys.stdout.buffer
@@ -524,7 +549,7 @@ def main() -> None:
         except Exception:
             continue
 
-        resp = dispatch_jsonrpc(svc, msg)
+        resp = dispatch_jsonrpc(svc, msg, profile=profile)
         if resp is None:
             continue
         payload = json.dumps(resp, ensure_ascii=False).encode("utf-8")

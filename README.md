@@ -45,7 +45,11 @@ python3 tests/eval_rag_metrics.py
 
 ## Agent 调用接口（全部位于 `integrations/`，按需自行接入）
 
-- **MCP Server（19 个专业工具）**：stdio (`python3 src/ascend_rag/mcp_server.py`) / Streamable HTTP (`POST http://127.0.0.1:8765/mcp`)
+- **Antigravity (AGY) & Gemini 原生接入**：见 [integrations/antigravity/README.md](integrations/antigravity/README.md)
+  - 官方 Antigravity 插件包：`integrations/antigravity/plugin/`（`plugin.json` + `mcp_config.json` + `hooks.json` [SessionStart 硅片锚点 + PreToolUse 预编译 UB/Bank 审计闸门] + `rules/AGENTS.md` + `skills/ascend-extreme-opt/SKILL.md`）
+  - 极简第一性原理 MCP Profile：`--profile extreme`（7 个核心工具，降低模型工具选择熵）或 `--profile full`（全部 19 工具）
+  - Gemini Python SDK (`google-genai`) 原生 Function Calling 适配器：`integrations/antigravity/gemini_tools.py`
+- **MCP Server（19 工具 / 7 工具 extreme 模式）**：stdio (`python3 src/ascend_rag/mcp_server.py [--profile extreme]`) / Streamable HTTP (`POST http://127.0.0.1:8765/mcp[?profile=extreme]`)
 - **HTTP REST + OpenAPI 3.1**：`python3 src/ascend_rag/cli.py serve --host 127.0.0.1 --port 8765`
 - **DSH / Pi / Codex / Claude**：见 `integrations/dsh/`、`integrations/pi/`、`integrations/codex/`、`integrations/claude/`
 - **50 点闭环 Harness**：

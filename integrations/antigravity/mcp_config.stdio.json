@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "ascend-rag-extreme": {
+      "command": "/ABS/PATH/TO/ascend-operator-rag/.venv/bin/python",
+      "args": [
+        "/ABS/PATH/TO/ascend-operator-rag/src/ascend_rag/mcp_server.py",
+        "--profile",
+        "extreme"
+      ],
+      "env": {
+        "ASCEND_RAG_SOC": "Ascend910B4",
+        "ASCEND_RAG_CANN": "9.2.1"
+      }
+    }
+  }
+}

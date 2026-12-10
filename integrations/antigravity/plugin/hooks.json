@@ -1,0 +1,25 @@
+{
+  "ascend-silicon-anchor": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/session_start_silicon.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "ascend-pre-compile-ub-audit": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/pre_compile_audit.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

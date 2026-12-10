@@ -245,7 +245,8 @@ def make_handler(svc: AscendRAGService, host: str, port: int):
             try:
                 body = self._read_json_body()
                 if path == "/mcp":
-                    resp = dispatch_jsonrpc(svc, body)
+                    profile = qs.get("profile", "full")
+                    resp = dispatch_jsonrpc(svc, body, profile=profile)
                     if resp is None:
                         self._send(202, b"")
                     else:
