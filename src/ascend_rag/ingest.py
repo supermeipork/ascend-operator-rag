@@ -11,9 +11,11 @@ from typing import Any, Iterator
 
 import numpy as np
 
+from .ast_auditor import extract_cpp_ast_symbols
 from .code_graph import API_PATTERN, extract_from_markdown, index_repository, upsert_symbols_and_edges
 from .config import RAGConfig
 from .db import init_db, set_meta, tokenize_for_fts
+from .embeddings import NeuralEngine, hash_embed
 from .rules import seed_and_distill_causal_rules
 
 KNOWN_OPERATORS = [
@@ -200,8 +202,10 @@ def ingest_all(cfg: RAGConfig, *, rebuild: bool = False) -> dict[str, Any]:
     conn = init_db(cfg.db_path)
     stats: dict[str, Any] = {
         "local_files": 0,
+        "official_src_files": 0,
         "chunks_indexed": 0,
         "vectors_indexed": 0,
+        "vector_model": "",
         "code_symbols": 0,
         "code_edges": 0,
         "curated_cases": 0,
@@ -215,10 +219,17 @@ def ingest_all(cfg: RAGConfig, *, rebuild: bool = False) -> dict[str, Any]:
         "repos_indexed": [],
     }
 
+    neural = NeuralEngine(cfg)
+    # Collect high-signal chunks for batch neural embedding (exclude noisy raw chat/snapshot dumps from dense space)
+    pending_embed_ids: list[int] = []
+    pending_embed_texts: list[str] = []
+    NOISY_LAYERS = {"E-session-conversations", "F-local-evidence"}
+
     try:
         if rebuild:
             conn.executescript("""
-                DELETE FROM documents WHERE origin IN ('local', 'hardware', 'zmd_curated');
+                DELETE FROM documents WHERE origin IN ('local', 'hardware', 'zmd_curated', 'official_src');
+                DELETE FROM doc_vectors;
                 DELETE FROM code_symbols;
                 DELETE FROM code_edges;
                 DELETE FROM curated_cases;
@@ -316,12 +327,9 @@ def ingest_all(cfg: RAGConfig, *, rebuild: bool = False) -> dict[str, Any]:
                         ),
                     )
                     doc_id = cur.fetchone()[0]
-                    vec = compute_local_embedding(f"{ch['heading']}\n{ch['text'][:2400]}", dim=cfg.vector_dim)
-                    conn.execute(
-                        "INSERT INTO doc_vectors(doc_id, dim, model, vec) VALUES(?, ?, 'local-hash-384', ?) "
-                        "ON CONFLICT(doc_id) DO UPDATE SET dim=excluded.dim, model=excluded.model, vec=excluded.vec",
-                        (doc_id, cfg.vector_dim, vec.tobytes()),
-                    )
+                    if layer not in NOISY_LAYERS and (layer != "official_ops_cases" or idx < 8):
+                        pending_embed_ids.append(doc_id)
+                        pending_embed_texts.append(f"{ch['heading']}\n{ch['text'][:512]}")
                     chunks_n += 1
 
                 # Code Graph extraction from markdown code blocks (skip raw conversation logs to keep graph clean)
@@ -351,6 +359,71 @@ def ingest_all(cfg: RAGConfig, *, rebuild: bool = False) -> dict[str, Any]:
             stats["vectors_indexed"] += hc
             stats["code_symbols"] += hs
             stats["code_edges"] += he
+
+        # 1c. Ingest real official AscendC source corpus (`corpus/official_ops_src/`: ops-nn, catlass, CANN-AscendC-optimization-Cases)
+        official_src_dir = cfg.project_root / "corpus" / "official_ops_src"
+        if official_src_dir.is_dir():
+            # Markdown optimization cases in official_ops_src
+            of_md, oc_md, os_md, oe_md = _ingest_md_dir(official_src_dir, "official_src", default_layer="official_ops_cases")
+            stats["official_src_files"] += of_md
+            stats["chunks_indexed"] += oc_md
+            stats["code_symbols"] += os_md
+            stats["code_edges"] += oe_md
+
+            # Real C++/AscendC kernel & host tiling source files parsed with tree-sitter-cpp AST!
+            cpp_exts = {".cpp", ".h", ".hpp"}
+            for src_file in sorted(official_src_dir.rglob("*")):
+                if not src_file.is_file() or src_file.suffix.lower() not in cpp_exts:
+                    continue
+                try:
+                    code = src_file.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                if len(code.strip()) < 60 or len(code) > 260_000:
+                    continue
+                rel = "official_ops_src/" + src_file.relative_to(official_src_dir).as_posix()
+                meta = extract_metadata_tags(code, rel, source_type="code_file", verification_status="official_source")
+                op_hint = meta["operators"][0] if meta["operators"] else src_file.parent.parent.name
+                syms, edges = extract_cpp_ast_symbols(code, rel, str(src_file.resolve()), op_hint)
+                sc, ec = upsert_symbols_and_edges(conn, syms, edges)
+                stats["official_src_files"] += 1
+                stats["code_symbols"] += sc
+                stats["code_edges"] += ec
+
+                # Index focused code chunks for direct retrieval (prioritize op_kernel, op_host, catlass kernel/block, and opt-cases)
+                if any(k in rel.lower() for k in ("op_kernel", "op_host", "catlass/gemm", "code/op_", "kernel", "tiling")):
+                    for c_idx in range(0, min(len(code), 16000), 4000):
+                        chunk_txt = code[c_idx : c_idx + 4000]
+                        ln_start = code.count("\n", 0, c_idx) + 1
+                        doc_key = f"official_src:{rel}#{c_idx // 4000}"
+                        heading = f"{src_file.name} (L{ln_start}) [{op_hint}]"
+                        cur = conn.execute(
+                            """
+                            INSERT INTO documents(
+                                doc_key, origin, source_id, source_type, layer, file_path, abs_path, url,
+                                heading, line_start, text, tokenized,
+                                soc_versions, soc_family, cann_versions, cann_major,
+                                operators, apis, bottlenecks, evidence_level, verification_status, metadata_json
+                            ) VALUES(?, 'official_src', ?, 'code_file', 'official_ops_src', ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'tier3_measured_partial', 'official_source', '{}')
+                            ON CONFLICT(doc_key) DO UPDATE SET text=excluded.text, tokenized=excluded.tokenized, updated_at=CURRENT_TIMESTAMP
+                            RETURNING id
+                            """,
+                            (
+                                doc_key, f"official:{rel}", rel, str(src_file.resolve()),
+                                heading, ln_start, chunk_txt, tokenize_for_fts(f"{heading}\n{chunk_txt}"),
+                                json.dumps(meta["soc_versions"], ensure_ascii=False), meta["soc_family"],
+                                json.dumps(meta["cann_versions"], ensure_ascii=False), meta["cann_major"],
+                                json.dumps(meta["operators"] or ([op_hint] if op_hint else []), ensure_ascii=False),
+                                json.dumps(meta["apis"], ensure_ascii=False),
+                                json.dumps(meta["bottlenecks"], ensure_ascii=False),
+                            ),
+                        )
+                        doc_id = cur.fetchone()[0]
+                        # Embed first chunk of each official kernel/tiling file into neural dense space
+                        if c_idx == 0:
+                            pending_embed_ids.append(doc_id)
+                            pending_embed_texts.append(f"{heading}\n{chunk_txt[:1100]}")
+                        stats["chunks_indexed"] += 1
 
         # 1b. Ingest Tier-5 Executable Ground Truth: CANN 9.2.1 headers + Ascend910B4.ini intrinsic dtype map
         truth_json = cfg.cann_api_truth_json
@@ -618,6 +691,22 @@ def ingest_all(cfg: RAGConfig, *, rebuild: bool = False) -> dict[str, Any]:
                     ),
                 )
                 stats["historical_experiments"] += 1
+
+        # 4c. Batch-compute Neural Dense Embeddings (BAAI/bge-small-zh-v1.5 ONNX or API/fallback) for all high-signal chunks!
+        if pending_embed_ids:
+            # Deduplicate doc_ids preserving latest text
+            dedup_map = dict(zip(pending_embed_ids, pending_embed_texts))
+            ids_list = list(dedup_map.keys())
+            texts_list = list(dedup_map.values())
+            vecs, model_id = neural.embed_texts(texts_list, batch_size=64)
+            dim = int(vecs.shape[1]) if vecs.ndim == 2 and vecs.shape[0] > 0 else cfg.vector_dim
+            conn.executemany(
+                "INSERT INTO doc_vectors(doc_id, dim, model, vec) VALUES(?, ?, ?, ?) "
+                "ON CONFLICT(doc_id) DO UPDATE SET dim=excluded.dim, model=excluded.model, vec=excluded.vec",
+                [(doc_id, dim, model_id, vecs[i].astype(np.float32).tobytes()) for i, doc_id in enumerate(ids_list)],
+            )
+            stats["vectors_indexed"] = len(ids_list)
+            stats["vector_model"] = model_id
 
         conn.commit()
     finally:

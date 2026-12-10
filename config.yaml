@@ -35,12 +35,15 @@ zmd_wiki:
   default_limit: 6
   auto_ingest_read_cards: true
 
-# Hybrid Retrieval & Optional Neural Embedding/Reranker APIs
+# Hybrid Retrieval & Neural Embedding / Cross-Encoder Reranker
 retrieval:
   enable_zmd_federation: true
   enable_semantic_vector: true
+  enable_local_neural: true
+  local_embedding_model: "BAAI/bge-small-zh-v1.5"
+  local_reranker_model: "Xenova/ms-marco-MiniLM-L-6-v2"
   vector_dim: 384
-  # Optional external OpenAI-compatible embedding / reranker APIs (leave empty for zero-dep local numpy)
+  # Optional external OpenAI-compatible embedding / reranker APIs (overrides local ONNX when set)
   embedding_api_url: ""
   embedding_api_key_env: "OPENAI_API_KEY"
   embedding_model: ""

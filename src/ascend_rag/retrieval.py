@@ -11,7 +11,7 @@ import numpy as np
 from .code_graph import query_code_graph
 from .config import RAGConfig
 from .db import get_connection, tokenize_for_fts
-from .ingest import compute_local_embedding
+from .embeddings import NeuralEngine
 from .zmd_client import ZMDWikiClient
 
 EVIDENCE_BONUS = {
@@ -123,14 +123,17 @@ def make_excerpt(body: str, query: str, limit: int = 1100) -> str:
 
 
 class HybridRetriever:
-    """Thread-safe 5-way hybrid retriever with lazy in-memory numpy vector cache."""
+    """Thread-safe 5-way hybrid retriever: FTS5 BM25 + Neural Dense Vector (RRF) + Cross-Encoder Rerank + ZMD Wiki 30-KB Federation."""
 
     def __init__(self, cfg: RAGConfig):
         self.cfg = cfg
         self.zmd = ZMDWikiClient(cfg)
+        self.neural = NeuralEngine(cfg)
         self._vec_ids: np.ndarray | None = None
         self._vec_matrix: np.ndarray | None = None
         self._vec_count: int = -1
+        self._vec_model: str = ""
+        self._vec_dim: int = cfg.vector_dim
 
     def _ensure_vectors(self) -> tuple[np.ndarray, np.ndarray]:
         conn = get_connection(self.cfg.db_path)
@@ -138,18 +141,23 @@ class HybridRetriever:
             cnt = conn.execute("SELECT COUNT(*) FROM doc_vectors").fetchone()[0]
             if self._vec_matrix is not None and cnt == self._vec_count:
                 return self._vec_ids, self._vec_matrix  # type: ignore[return-value]
-            rows = conn.execute("SELECT doc_id, dim, vec FROM doc_vectors ORDER BY doc_id").fetchall()
+            rows = conn.execute("SELECT doc_id, dim, model, vec FROM doc_vectors ORDER BY doc_id").fetchall()
             if not rows:
                 self._vec_ids = np.array([], dtype=np.int64)
                 self._vec_matrix = np.zeros((0, self.cfg.vector_dim), dtype=np.float32)
                 self._vec_count = 0
+                self._vec_model = ""
                 return self._vec_ids, self._vec_matrix
-            dim = rows[0]["dim"]
-            ids = np.array([r["doc_id"] for r in rows], dtype=np.int64)
-            mat = np.vstack([np.frombuffer(r["vec"], dtype=np.float32, count=dim) for r in rows])
+            dim = int(rows[0]["dim"])
+            model = str(rows[0]["model"])
+            valid_rows = [r for r in rows if int(r["dim"]) == dim]
+            ids = np.array([r["doc_id"] for r in valid_rows], dtype=np.int64)
+            mat = np.vstack([np.frombuffer(r["vec"], dtype=np.float32, count=dim) for r in valid_rows])
             self._vec_ids = ids
             self._vec_matrix = mat
             self._vec_count = cnt
+            self._vec_model = model
+            self._vec_dim = dim
             return ids, mat
         finally:
             conn.close()
@@ -227,8 +235,8 @@ class HybridRetriever:
         ids, mat = self._ensure_vectors()
         if mat.shape[0] == 0:
             return {}
-        qvec = compute_local_embedding(query, dim=mat.shape[1])
-        if float(np.linalg.norm(qvec)) < 1e-8:
+        qvec = self.neural.embed_query(query, target_model=self._vec_model, target_dim=self._vec_dim)
+        if float(np.linalg.norm(qvec)) < 1e-8 or qvec.shape[0] != mat.shape[1]:
             return {}
         sims = mat @ qvec
         k = min(limit, sims.shape[0])
@@ -237,7 +245,7 @@ class HybridRetriever:
         out: dict[int, float] = {}
         for idx in top_idx:
             s = float(sims[idx])
-            if s > 0.05:
+            if s > 0.10:
                 out[int(ids[idx])] = min(1.0, s)
         return out
 
@@ -502,11 +510,25 @@ class HybridRetriever:
                 merged.append(zh)
 
         merged.sort(key=lambda x: -x["score"])
-        final_hits = merged[:top]
+
+        # Cross-Encoder Neural Reranking on top candidates (blended cleanly with compatibility + evidence score!)
+        rerank_pool = merged[: min(len(merged), max(12, top * 2))]
+        if len(rerank_pool) > 1:
+            passages = [f"{item['heading']}\n{item['excerpt'][:650]}" for item in rerank_pool]
+            ce_scores = self.neural.rerank(query, passages)
+            if ce_scores and len(ce_scores) == len(rerank_pool):
+                for item, ce in zip(rerank_pool, ce_scores):
+                    item["signals"]["cross_encoder"] = round(ce, 3)
+                    # Blend 70% multi-signal compat/evidence/RRF + 30% neural cross-encoder
+                    item["score"] = round(item["score"] * 0.72 + ce * 0.35, 4)
+                rerank_pool.sort(key=lambda x: -x["score"])
+
+        final_hits = rerank_pool[:top]
 
         return {
             "query": query,
             "target_env": {"soc": soc or self.cfg.target_soc, "cann_version": cann_version or self.cfg.target_cann_version},
+            "neural_backends": {"embed": self._vec_model or self.neural.embed_model_id, "rerank": self.neural.rerank_model_id},
             "counts": {"returned": len(final_hits), "local_candidates": len(local_hits), "zmd_candidates": len(zmd_hits), "code_graph_nodes": len(graph_hits)},
             "results": final_hits,
             "code_graph": graph_hits,

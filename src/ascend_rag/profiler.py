@@ -122,56 +122,133 @@ def interpolate_empirical_bandwidth(
 
 
 def parse_msprof_file(file_path: str | Path) -> dict[str, Any]:
-    """Parse msprof op CSV or JSON output into normalized profiling metrics."""
+    """Parse an official CANN `msprof op` output directory (all 8 CSVs) OR a single CSV/JSON file."""
     p = Path(file_path)
-    if not p.is_file():
-        return {"error": f"msprof file not found: {p}"}
+    if not p.exists():
+        return {"error": f"msprof path not found: {p}"}
+
+    # Full `msprof op` directory parser covering all 8 official MindStudio/CANN CSVs!
+    if p.is_dir():
+        return parse_msprof_dir(p)
+
     if p.suffix.lower() == ".json":
         data = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
         return data if isinstance(data, dict) else {"raw_records": data[:20]}
 
-    metrics: dict[str, Any] = {"raw_rows": 0}
-    numeric_cols: dict[str, list[float]] = {}
-    with p.open("r", encoding="utf-8-sig", errors="ignore", newline="") as f:
+    return _parse_single_csv(p)
+
+
+def _read_csv_numeric_columns(csv_path: Path) -> tuple[dict[str, list[float]], dict[str, list[str]], int]:
+    num_cols: dict[str, list[float]] = {}
+    str_cols: dict[str, list[str]] = {}
+    rows_n = 0
+    with csv_path.open("r", encoding="utf-8-sig", errors="ignore", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
-            metrics["raw_rows"] += 1
+            rows_n += 1
             for k, v in row.items():
                 if not k or v is None:
                     continue
                 kl = k.strip().lower().replace(" ", "_")
+                sv = v.strip()
+                if not sv or sv.upper() == "N/A":
+                    continue
                 try:
-                    fv = float(v.strip().rstrip("%"))
-                    numeric_cols.setdefault(kl, []).append(fv)
+                    num_cols.setdefault(kl, []).append(float(sv.rstrip("%")))
                 except ValueError:
-                    pass
+                    str_cols.setdefault(kl, []).append(sv)
+    return num_cols, str_cols, rows_n
 
-    def _pick(*cands: str) -> float | None:
-        for c in cands:
-            for col, vals in numeric_cols.items():
-                if c in col and vals:
-                    return round(sum(vals) / len(vals), 4)
-        return None
 
-    metrics["actual_us"] = _pick("task_duration", "aicore_time", "duration(us)", "aiv_time", "aic_time")
-    metrics["mte2_ratio"] = _pick("mte2_ratio", "aiv_mte2_ratio", "aic_mte2_ratio")
-    metrics["mte3_ratio"] = _pick("mte3_ratio", "aiv_mte3_ratio", "aic_mte3_ratio")
-    metrics["vec_ratio"] = _pick("vec_ratio", "aiv_vec_ratio")
-    metrics["mac_ratio"] = _pick("mac_ratio", "aic_mac_ratio", "cube_ratio")
-    metrics["scalar_ratio"] = _pick("scalar_ratio", "aiv_scalar_ratio", "aic_scalar_ratio")
-    metrics["pipe_stall_ratio"] = _pick("stall", "wait_ratio", "pipe_stall")
-    metrics["bank_conflict_ratio"] = _pick("bank_conflict", "ub_conflict")
+def _pick_col(num_cols: dict[str, list[float]], *exact_or_sub: str, agg: str = "avg") -> float | None:
+    for cand in exact_or_sub:
+        cl = cand.lower()
+        for col, vals in num_cols.items():
+            if col == cl or cl in col:
+                if not vals:
+                    continue
+                if agg == "max":
+                    return round(max(vals), 4)
+                if agg == "min":
+                    return round(min(vals), 4)
+                if agg == "sum":
+                    return round(sum(vals), 4)
+                return round(sum(vals) / len(vals), 4)
+    return None
 
-    for col, vals in numeric_cols.items():
-        if ("core" in col or "task_duration" in col) and len(vals) > 1:
-            mn, mx = min(vals), max(vals)
-            if mn > 0:
-                metrics["core_min_us"] = round(mn, 4)
-                metrics["core_max_us"] = round(mx, 4)
-                metrics["core_imbalance_ratio"] = round(mx / mn, 3)
+
+def _parse_single_csv(p: Path) -> dict[str, Any]:
+    num_cols, _, rows_n = _read_csv_numeric_columns(p)
+    metrics: dict[str, Any] = {"raw_rows": rows_n, "source_file": p.name}
+    metrics["actual_us"] = _pick_col(num_cols, "task_duration(us)", "aiv_time(us)", "aic_time(us)", "aicore_time", "duration(us)")
+    metrics["block_dim"] = _pick_col(num_cols, "block_dim")
+    metrics["current_freq_mhz"] = _pick_col(num_cols, "current_freq")
+    metrics["rated_freq_mhz"] = _pick_col(num_cols, "rated_freq")
+    metrics["mte1_ratio"] = _pick_col(num_cols, "aic_mte1_ratio", "mte1_ratio")
+    metrics["mte2_ratio"] = _pick_col(num_cols, "aiv_mte2_ratio", "aic_mte2_ratio", "mte2_ratio")
+    metrics["mte3_ratio"] = _pick_col(num_cols, "aiv_mte3_ratio", "aic_mte3_ratio", "mte3_ratio")
+    metrics["vec_ratio"] = _pick_col(num_cols, "aiv_vec_ratio", "vec_ratio")
+    metrics["mac_ratio"] = _pick_col(num_cols, "aic_cube_ratio", "aic_mac_ratio", "cube_ratio", "mac_ratio")
+    metrics["scalar_ratio"] = _pick_col(num_cols, "aiv_scalar_ratio", "aic_scalar_ratio", "scalar_ratio")
+    metrics["fixpipe_ratio"] = _pick_col(num_cols, "aic_fixpipe_ratio", "fixpipe_ratio")
+    metrics["icache_miss_rate"] = _pick_col(num_cols, "aiv_icache_miss_rate", "aic_icache_miss_rate", "icache_miss_rate")
+    metrics["pipe_stall_ratio"] = _pick_col(num_cols, "aiv_vec_wait_ratio", "aiv_mte2_wait_ratio", "wait_ratio", "pipe_stall")
+    metrics["bankgroup_conflict_ratio"] = _pick_col(num_cols, "aiv_vec_bankgroup_cflt_ratio", "bankgroup_cflt")
+    metrics["bank_conflict_ratio"] = _pick_col(num_cols, "aiv_vec_bank_cflt_ratio", "aiv_vec_total_cflt_ratio", "bank_conflict")
+    metrics["resc_conflict_ratio"] = _pick_col(num_cols, "aiv_vec_resc_cflt_ratio", "resc_cflt")
+    metrics["mte_conflict_ratio"] = _pick_col(num_cols, "aiv_vec_mte_cflt_ratio", "mte_cflt")
+    metrics["l2_total_hit_rate_pct"] = _pick_col(num_cols, "aiv_total_hit_rate(%)", "aic_total_hit_rate(%)", "total_hit_rate")
+    metrics["gm_to_ub_bw_gbs"] = _pick_col(num_cols, "aiv_gm_to_ub_bw(gb/s)", "aiv_mte2_active_bw(gb/s)")
+    metrics["ub_to_gm_bw_gbs"] = _pick_col(num_cols, "aiv_ub_to_gm_bw(gb/s)", "aiv_mte3_active_bw(gb/s)")
+
+    for col in ("aiv_time(us)", "aic_time(us)", "task_duration(us)"):
+        vals = num_cols.get(col)
+        if vals and len(vals) > 1 and min(vals) > 0:
+            metrics["core_min_us"] = round(min(vals), 4)
+            metrics["core_max_us"] = round(max(vals), 4)
+            metrics["core_imbalance_ratio"] = round(max(vals) / min(vals), 3)
             break
-
     return {k: v for k, v in metrics.items() if v is not None}
+
+
+def parse_msprof_dir(dir_path: Path) -> dict[str, Any]:
+    """Parse all 8 official CANN `msprof op` CSV files recursively under dir_path."""
+    official_csvs = [
+        "OpBasicInfo.csv",
+        "PipeUtilization.csv",
+        "ArithmeticUtilization.csv",
+        "Memory.csv",
+        "MemoryL0.csv",
+        "MemoryUB.csv",
+        "L2Cache.csv",
+        "ResourceConflictRatio.csv",
+    ]
+    merged: dict[str, Any] = {"parsed_csvs": []}
+    for cname in official_csvs:
+        matches = list(dir_path.rglob(cname))
+        if not matches:
+            continue
+        part = _parse_single_csv(matches[0])
+        merged["parsed_csvs"].append(cname)
+        for k, v in part.items():
+            if k in {"raw_rows", "source_file"}:
+                continue
+            # Prefer OpBasicInfo for actual_us/block_dim/freq; PipeUtilization for ratios & per-core imbalance
+            if k not in merged or (cname == "OpBasicInfo.csv" and k in {"actual_us", "block_dim", "current_freq_mhz", "rated_freq_mhz"}):
+                merged[k] = v
+
+    # Fallback: parse any CSVs present if none matched official names
+    if not merged["parsed_csvs"]:
+        for csv_f in sorted(dir_path.rglob("*.csv"))[:8]:
+            part = _parse_single_csv(csv_f)
+            merged["parsed_csvs"].append(csv_f.name)
+            for k, v in part.items():
+                if k not in {"raw_rows", "source_file"} and k not in merged:
+                    merged[k] = v
+
+    if not merged["parsed_csvs"]:
+        return {"error": f"No msprof CSV files found under directory: {dir_path}"}
+    return merged
 
 
 def analyze_msprof(
@@ -297,14 +374,24 @@ def analyze_msprof(
         else ("MEDIUM" if (roofline_eff_pct is not None and roofline_eff_pct < 82) else ("LOW (near physical limit)" if roofline_eff_pct is not None else "UNKNOWN"))
     )
 
-    # Silicon-specific alerts from Ascend910B4.ini
+    # Silicon-specific & official 8-CSV alerts
     silicon_alerts: list[str] = []
     if "bf16" in dtype.lower() and compute_unit == "vector":
         silicon_alerts.append("Ascend910B4.ini 实证 Vector 指令(vadd/vmul/vexp/vcadd)不原生支持 BF16，必须在 UB 内 Cast->FP32 计算再 Cast 回 BF16。")
     if total_bytes > 0 and total_bytes < l2_bytes and cache_mode == "cold_l2":
         silicon_alerts.append(f"总读写 {round(total_bytes/1048576, 2)}MB < 910B4 96MB L2，本地 benchmark 若不清 L2 会测出高达 ~{l2_eff_gbs} GB/s 的虚假热 Cache 高速。")
-    if primary == "bank_conflict":
-        silicon_alerts.append("910B4 UB 为 16 bank-group × 32B = 512B 周期，错位 padding 请用 +256B（8 blocks），切勿用 +32B 或 +512B。")
+    if primary == "bank_conflict" or _norm_ratio(m.get("bankgroup_conflict_ratio")) >= 0.03:
+        if _norm_ratio(m.get("bankgroup_conflict_ratio")) >= 0.03:
+            silicon_alerts.append(f"ResourceConflictRatio.csv 检出 aiv_vec_bankgroup_cflt_ratio={m.get('bankgroup_conflict_ratio')} (>3%)：请调整 Vector API 的 blockStride / repeatStride。")
+        silicon_alerts.append("910B4 UB 为 16 bank-group × 32B = 512B 周期，UB 操作数地址错位 padding 请用 +256B（8 blocks），切勿用 +32B 或 +512B。")
+    if m.get("current_freq_mhz") and m.get("rated_freq_mhz") and float(m["current_freq_mhz"]) < float(m["rated_freq_mhz"]) * 0.95:
+        silicon_alerts.append(f"OpBasicInfo.csv 检出 DVFS 降频：Current Freq ({m['current_freq_mhz']} MHz) < Rated Freq ({m['rated_freq_mhz']} MHz)！测速数据失真，请检查功耗/温控锁频。")
+    if _norm_ratio(m.get("icache_miss_rate")) >= 0.15:
+        silicon_alerts.append(f"PipeUtilization.csv 检出 ICache 缺失率过高 ({m.get('icache_miss_rate')} > 15%)：模板过度展开/代码体积过大导致指令缓存抖动，请合并同构 Shape 分支。")
+    if _norm_ratio(m.get("fixpipe_ratio")) >= 0.15:
+        silicon_alerts.append(f"PipeUtilization.csv 检出 aic_fixpipe_ratio={m.get('fixpipe_ratio')} (>15%)：大概率存在 FixPipe 输出地址未对齐。")
+    if m.get("l2_total_hit_rate_pct") is not None and float(m["l2_total_hit_rate_pct"]) < 50.0:
+        silicon_alerts.append(f"L2Cache.csv 检出总命中率仅 {m['l2_total_hit_rate_pct']}% (<50%)：建议采用 Swizzle / 局部性分块顺序遍历提高 96MB L2 复用。")
 
     result = {
         "report_id": f"PROF-{uuid.uuid4().hex[:8]}",

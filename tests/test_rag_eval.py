@@ -149,9 +149,9 @@ def run_all_tests() -> None:
     assert_true(proc.returncode == 0, f"MCP stdio exited cleanly (rc={proc.returncode})")
     lines = [json.loads(l) for l in proc.stdout.strip().splitlines() if l.strip()]
     assert_true(len(lines) == 3, f"Received 3 JSON-RPC responses")
-    assert_true(len(lines[1]["result"]["tools"]) == 18, f"Exposed {len(lines[1]['result']['tools'])} MCP tools")
+    assert_true(len(lines[1]["result"]["tools"]) == 19, f"Exposed {len(lines[1]['result']['tools'])} MCP tools")
 
-    print("\n10. Testing HTTP REST API + OpenAPI 3.1 + Streamable HTTP MCP (/mcp) + /api/brief...")
+    print("\n10. Testing HTTP REST API + OpenAPI 3.1 + Streamable HTTP MCP (/mcp) + /api/brief + /api/audit...")
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(svc, "127.0.0.1", 0))
     port = server.server_address[1]
     t = threading.Thread(target=server.serve_forever, daemon=True)
@@ -163,6 +163,30 @@ def run_all_tests() -> None:
         assert_true(r_oa["openapi"] == "3.1.0", "GET /openapi.json valid OpenAPI 3.1")
         r_hdr = requests.get(f"http://127.0.0.1:{port}/api/header", params={"q": "DataCopyExtParams"}, timeout=5).json()
         assert_true(r_hdr["count"] >= 1, f"GET /api/header DataCopyExtParams OK ({r_hdr['count']} hits)")
+        r_aud = requests.post(
+            f"http://127.0.0.1:{port}/api/audit",
+            json={
+                "code_or_path": (
+                    "__aicore__ void BadKernel() {\n"
+                    "  pipe.InitBuffer(qA, 2, 65536);\n"
+                    "  pipe.InitBuffer(qB, 2, 65536);\n"
+                    "  for (int i = 0; i < n; ++i) {\n"
+                    "    int idx = i / stride;\n"
+                    "    Add(c, a, b, 128);\n"
+                    "    PipeBarrier<PIPE_ALL>();\n"
+                    "  }\n"
+                    "  SetFlag<HardEvent::MTE2_V>(0);\n"
+                    "}"
+                ),
+                "dtype": "bf16",
+            },
+            timeout=10,
+        ).json()
+        cats = {f["category"] for f in r_aud["findings"]}
+        assert_true(
+            {"ub_overflow", "pipeline_bubble", "sync_bug", "silicon_dtype_unsupported"}.issubset(cats),
+            f"POST /api/audit caught all static microarchitecture bugs ({r_aud['ast_engine']}, cats={sorted(cats)})",
+        )
         r_brief = requests.post(
             f"http://127.0.0.1:{port}/api/brief?format=md",
             json={
@@ -185,7 +209,7 @@ def run_all_tests() -> None:
             json={"jsonrpc": "2.0", "id": 99, "method": "tools/list"},
             timeout=5,
         ).json()
-        assert_true(len(r_mcp["result"]["tools"]) == 18, "POST /mcp Streamable HTTP MCP OK (18 tools)")
+        assert_true(len(r_mcp["result"]["tools"]) == 19, "POST /mcp Streamable HTTP MCP OK (19 tools)")
     finally:
         server.shutdown()
         server.server_close()

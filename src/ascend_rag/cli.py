@@ -55,6 +55,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--apis", help="Comma-separated relevant API names")
     sp.add_argument("--notes", default="")
 
+    # audit (Tree-sitter AST + 192KB UB + 512B Bank + 910B4 Dtype static kernel auditor)
+    sp = sub.add_parser("audit", parents=[shared], help="Static pre-compile Tree-sitter AST & 910B4 UB/Bank/Sync/Dtype AscendC kernel auditor")
+    sp.add_argument("code_or_path", help="Path to AscendC .cpp/.h file or inline snippet")
+    sp.add_argument("--soc")
+    sp.add_argument("--dtype", default="fp16")
+
     # header (Tier-5 CANN 9.2.1 header & Ascend910B4.ini truth)
     sp = sub.add_parser("header", parents=[shared], help="Lookup Tier-5 CANN 9.2.1 C++ header declarations & Ascend910B4.ini intrinsic dtypes")
     sp.add_argument("query")
@@ -242,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
             ),
             fmt,
         )
+    elif args.cmd == "audit":
+        _emit(svc.audit_ascendc_kernel(args.code_or_path, soc=args.soc, dtype=args.dtype), fmt)
     elif args.cmd == "header":
         _emit(svc.lookup_cann_header(args.query, kind=args.kind, limit=args.limit), fmt)
     elif args.cmd == "rules":

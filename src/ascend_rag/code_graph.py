@@ -279,7 +279,11 @@ def index_repository(db_path: Path, repo_path: Path, operator_hint: str = "") ->
             lang = "python" if p.suffix.lower() == ".py" else "ascendc"
             meta = extract_metadata_tags(text, rel)
             op = operator_hint or (meta["operators"][0] if meta["operators"] else "")
-            syms, edges = extract_code_symbols_from_text(text, rel, str(p), lang, op, base_line=1)
+            if lang == "ascendc":
+                from .ast_auditor import extract_cpp_ast_symbols
+                syms, edges = extract_cpp_ast_symbols(text, rel, str(p), op)
+            else:
+                syms, edges = extract_code_symbols_from_text(text, rel, str(p), lang, op, base_line=1)
             sc, ec = upsert_symbols_and_edges(conn, syms, edges)
             total_syms += sc
             total_edges += ec

@@ -82,6 +82,30 @@ BENCHMARK_CASES: list[dict[str, Any]] = [
     {"cat": "brief_motif", "mode": "brief", "operator": "TinyElemOp", "actual_us": 2.4, "read_bytes": 4096, "write_bytes": 4096, "metrics": {"mte2_ratio": 0.10}, "expect_any": ["launch_overhead", "Tiling", "InitOutput"]},
     {"cat": "brief_motif", "mode": "brief", "operator": "MatmulFused", "compute_unit": "cube", "actual_us": 200.0, "read_bytes": 33554432, "write_bytes": 33554432, "flops": 1.37e11, "metrics": {"mac_ratio": 0.78}, "expect_any": ["cube_compute", "Fixpipe", "235"]},
     {"cat": "brief_motif", "mode": "brief", "operator": "UnknownNewNorm", "actual_us": 50.0, "read_bytes": 16777216, "write_bytes": 16777216, "metrics": {"mte2_ratio": 0.72}, "expect_any": ["reduction", "528", "DataCopy"]},
+
+    # --- Category 6: HARD Implicit Semantic / Cross-Language / Official Source Retrieval (10) ---
+    {"cat": "semantic_official", "mode": "search", "query": "多个计算核写同一个输出地址怎么避免竞态和串行化慢", "expect_any": ["Atomic", "atomic", "Gather", "UB", "PadV3Grad"]},
+    {"cat": "semantic_official", "mode": "search", "query": "为什么芯片频率掉了或者测速比理论快了很多", "expect_any": ["Freq", "L2", "96MB", "Cache", "DVFS"]},
+    {"cat": "semantic_official", "mode": "search", "query": "片上缓存同时读两条数据流变慢怎么加偏移错开", "expect_any": ["256B", "512B", "Bank", "bank"]},
+    {"cat": "semantic_official", "mode": "search", "query": "小尺寸张量核函数本身很快但整体耗时降不下去", "expect_any": ["Launch", "Tiling", "Host", "InitOutput", "1.58"]},
+    {"cat": "semantic_official", "mode": "search", "query": "搬运和计算没有并行重叠一直互相等待怎么办", "expect_any": ["Double Buffer", "双缓冲", "SetFlag", "WaitFlag", "流水"]},
+    {"cat": "semantic_official", "mode": "code", "query": "RmsNormSingleRow", "expect_any": ["rms_norm", "RmsNorm", "WholeReduce"]},
+    {"cat": "semantic_official", "mode": "code", "query": "catlass gemm kernel block", "expect_any": ["catlass", "gemm", "Matmul"]},
+    {"cat": "semantic_official", "mode": "search", "query": "mhc expand grouped copy optimization a2", "expect_any": ["mhc", "expand", "official_ops_cases", "grouped"]},
+    {"cat": "semantic_official", "mode": "search", "query": "causal conv1d cast once a2 optimization", "expect_any": ["causal", "conv1d", "cast"]},
+    {"cat": "semantic_official", "mode": "search", "query": "ResourceConflictRatio aiv_vec_bankgroup_cflt_ratio", "expect_any": ["bankgroup_cflt", "block_stride", "ResourceConflictRatio"]},
+
+    # --- Category 7: Static Microarchitecture Kernel Audit (10) ---
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ pipe.InitBuffer(a, 2, 100000); pipe.InitBuffer(b, 2, 100000); }", "expect_any": ["ub_overflow"]},
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ pipe.InitBuffer(a, 1, 100); }", "expect_any": ["alignment"]},
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ pipe.InitBuffer(a, 1, 4096); pipe.InitBuffer(b, 1, 4096); }", "expect_any": ["bank_conflict"]},
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ for(int i=0;i<n;i++){ PipeBarrier<PIPE_ALL>(); } }", "expect_any": ["pipeline_bubble"]},
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ for(int i=0;i<n;i++){ int x = i / stride; } }", "expect_any": ["scalar_overhead"]},
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ SetFlag<HardEvent::MTE2_V>(0); }", "expect_any": ["sync_bug"]},
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ DataCopyPad(dst, src, extParams, padParams); }", "expect_any": ["DataCopyExtParams"]},
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ Add(c, a, b, 128); }", "dtype": "bf16", "expect_any": ["silicon_dtype_unsupported"]},
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ Transpose(dst, src); }", "dtype": "fp32", "expect_any": ["silicon_dtype_unsupported"]},
+    {"cat": "static_audit", "mode": "audit", "code": "void k(){ SetAtomicAdd<float>(); DataCopy(gm, ub, 64); }", "expect_any": ["atomic_bug"]},
 ]
 
 
@@ -101,6 +125,8 @@ def _extract_ranked_texts(mode: str, res: dict[str, Any]) -> list[str]:
     if mode == "exp":
         return [json.dumps(x, ensure_ascii=False) for x in res.get("experiments", [])]
     if mode == "brief":
+        return [json.dumps(res, ensure_ascii=False)]
+    if mode == "audit":
         return [json.dumps(res, ensure_ascii=False)]
     return []
 
@@ -147,6 +173,8 @@ def run_eval() -> None:
                 compute_unit=case.get("compute_unit", "vector"),
                 msprof_metrics=case.get("metrics"),
             )
+        elif mode == "audit":
+            res = svc.audit_ascendc_kernel(case["code"], dtype=case.get("dtype", "fp16"))
         else:
             res = {}
         dt_ms = (time.perf_counter() - t0) * 1000.0

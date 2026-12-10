@@ -45,6 +45,7 @@ def build_openapi(host: str, port: int) -> dict[str, Any]:
             "/llms.txt": {"get": {"summary": "LLM agent usage guide"}},
             "/api/discover": {"get": {"summary": "Inspect local, Tier-5 headers, Causal Rules & ZMD Wiki 30-KB coverage"}},
             "/api/brief": {"post": {"summary": "Build Zero-Noise Optimization Decision Brief from Hardware State Vector"}},
+            "/api/audit": {"post": {"summary": "Static Tree-sitter AST + 192KB UB + 512B Bank + Dtype AscendC Kernel Auditor"}},
             "/api/header": {"get": {"summary": "Tier-5 CANN 9.2.1 real C++ header & Ascend910B4.ini intrinsic dtype lookup"}},
             "/api/rules": {"get": {"summary": "State-matched Conditional Causal Rule Cards & cross-operator Motif transfer"}},
             "/api/search": {"get": {"summary": "5-way hybrid search across local + ZMD Wiki"}},
@@ -253,6 +254,8 @@ def make_handler(svc: AscendRAGService, host: str, port: int):
                     self._send_data(svc.record_experiment(**body), fmt)
                 elif path == "/api/brief":
                     self._send_data(svc.build_optimization_brief(**body), fmt)
+                elif path == "/api/audit":
+                    self._send_data(svc.audit_ascendc_kernel(**body), fmt)
                 elif path == "/api/msprof/analyze":
                     self._send_data(svc.analyze_msprof(**body), fmt)
                 elif path == "/api/runner/correctness":

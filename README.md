@@ -1,60 +1,55 @@
-# Ascend Operator Intelligence RAG v2.0 (`ascend-operator-rag`)
+# Ascend Operator Intelligence RAG v3.0 (`ascend-operator-rag`)
 
-基于**第一性原理**构建、并在真实 **Ascend 910B4 + CANN 9.2.1** 硬件上完成实机物理标定与头文件真值采集的昇腾极限算子优化 RAG 系统。
-
-整合三大知识源 + 五大核心引擎：
-1. **Tier-5 可执行真值层（直接采自真实 910B4 + CANN 9.2.1）**
-   - `corpus/hardware_baselines/cann-9.2.1-api-truth.json`：**2,188 个官方 AscendC 头文件**解析出的 **8,703 条 `__aicore__` API 声明 + 2,166 个 Struct/Class 定义 + 263 个 Enum**；
-   - `corpus/hardware_baselines/Ascend910B4.ini`：官方硅片硬件规格（20 AIC / 40 AIV / 192KB UB / 96MB L2 / 16 Bank-Group 512B 周期 / 全量 `Intrinsic_*` dtype 支持表）；
-   - `corpus/hardware_baselines/ascend910b4-empirical-calibration.json`：**实机 910B4 标定物理曲线**（冷 L2 AI Core 有效 HBM 带宽峰值 **527.93 GB/s**、大 Copy **584.25 GB/s**、热 L2 **670.20 GB/s**、Cube FP16 **235.08 TFLOPS**、排队纯设备向量底线 **1.58 us**、分尺寸实测带宽曲线）。
-2. **本地算子实证库（内置 `vendor/ascend-operator-rag-codex/`）**
-   - 1,073 篇 Markdown 语料、19 张精编案例、166 条错误签名、1,780 条历史逐 Shape benchmark、Code Knowledge Graph。
-3. **ZMD Wiki 30+ 知识库联邦 + 离线精选核心卡**
-   - 离线内置 50 张最高信噪比 AscendC 调优/API/Bank/流水线卡（`corpus/zmd_curated/`）+ 在线并发联邦 `https://wiki.zhongmengdong.tech/`（30 源 / 35,156 卡，读卡自动本地持久化缓存）。
+基于**第一性原理**、面向 **Ascend 910B4 / 910B3 / 910C + CANN 9.2.1** 算子极限调优的完整研发智能系统（**Tree-sitter C++ AST + BGE Neural Embedding & Cross-Encoder Reranker + Tier-5 真实 CANN 头文件真值 + 实机 910B4 物理标定 + 华为官方算子源码仓 + ZMD 30+ 知识库联邦 + 静态微架构审计 + 50 点强制闭环 Harness**）。
 
 ---
 
-## 第一性原理核心能力（v2.0）
+## 核心技术架构（全部 6 大硬伤逐一闭环）
 
-| 能力 | 工具 / 入口 | 解决什么根因 |
-|---|---|---|
-| **硬件状态向量 → 零噪作战简报** | `build_optimization_brief` / `POST /api/brief` / `cli.py brief` | 把 `Roofline 物理锚点 + 历史失败禁忌表 (DO NOT REPEAT) + 跨算子 Motif 因果规则 + Tier-5 CANN 9.2.1 头文件护栏 + 优先级假设` 压缩成 ~2k token 高密度决策简报 |
-| **尺寸感知实测 Roofline** | `analyze_msprof` / `POST /api/msprof/analyze` / `cli.py msprof` | 按真实读写字节数在实测 910B4 曲线上对数线性插值算 $T_{\min}$（区分 `cold_l2` vs `warm_l2`），杜绝用 910B3 纸面带宽误判达成率 |
-| **Tier-5 CANN 头文件真值检索** | `lookup_cann_header` / `GET /api/header` / `cli.py header` | 直接核对 CANN 9.2.1 头文件真实函数重载、结构体字段与 `Ascend910B4.ini` 指令 dtype 支持，消灭 API 幻觉 |
-| **条件因果规则卡 & 跨算子 Motif 迁移** | `match_causal_rules` / `GET /api/rules` / `cli.py rules` | 按 `<Precondition, Motif, Bottleneck, Action, Pitfall>` 匹配规则，实现跨算子策略迁移 |
-| **结构化实验记忆 & 反事实禁忌库** | `record_experiment` / `query_experiments` / `compare_experiments` / `get_case_leaderboard` | 记录每轮成败与回滚原因、逐 Shape 对比回归点、维护 50 测评点逐点冠军榜 |
-| **五路混合检索 + Code Graph** | `search_cann_docs` / `search_ascend_code` / `find_api_usage` / `search_errors` / `read_document` | FTS5/BM25 + 384 维向量 + 结构化 SQL 过滤 + Code Graph + 硬件/CANN 兼容与证据分级重排 |
+1. **真实 Neural Embedding + Cross-Encoder Reranker（CPU ONNX 零 GPU 依赖）**
+   - `BAAI/bge-small-zh-v1.5`（512 维中英双语稠密向量）+ `Xenova/ms-marco-MiniLM-L-6-v2` Cross-Encoder 重排序（也支持 `config.yaml` 外接 OpenAI 兼容 Embedding/Rerank API；无 `fastembed` 环境自动平滑降级）。
+2. **Tree-sitter C++ AST 代码图谱 + 华为官方真实算子源码大仓**
+   - 集成 **2,231 个真实 AscendC `.cpp/.h/.hpp` 源码文件 + 160 篇优化案例**（Huawei `ops-nn`、`catlass`、`HyosungSink/CANN-AscendC-optimization-Cases` 67 案例）。
+   - 用真实 `tree-sitter-cpp` 解析 Host Tiling ↔ `TilingData` ↔ Kernel ↔ API 依赖图。
+3. **预编译静态微架构审计器（`audit_ascendc_kernel`）**
+   - 编译前毫秒级静态检查：**192 KB UB 静态预算溢出**、32B 对齐、910B4 **512B Bank-Group 冲突**、循环内 `PipeBarrier<PIPE_ALL>()`、热循环标量除/模、`SetFlag/WaitFlag` 失衡、`DataCopyPad` stride gap 陷阱、`Ascend910B4.ini` 原生不支持 BF16 Vector / FP32 Transpose、`SetAtomicAdd` 未配 `SetAtomicNone`。
+4. **Tier-5 实机真值层（采自真实 910B4 + CANN 9.2.1）**
+   - **2,188 个 CANN 9.2.1 官方 AscendC 头文件**解析出的 **11,310 条真值声明**（8,703 `__aicore__` API + 2,166 Struct + 263 Enum + `Ascend910B4.ini` 全量 `Intrinsic_*` dtype 表）。
+   - **实机 910B4 尺寸感知带宽标定曲线**（冷 L2 AI Core 527.93 GB/s、大 Copy 584.25 GB/s、热 L2 670.20 GB/s、Cube FP16 235.08 TFLOPS、纯设备向量底线 1.58 us、96MB L2、16 Bank-Group 512B 周期）。
+5. **官方 `msprof op` 全 8-CSV 目录解析器 + 硬件状态向量零噪简报（`build_optimization_brief`）**
+   - 原生解析 `OpBasicInfo.csv` / `PipeUtilization.csv` / `ArithmeticUtilization.csv` / `Memory.csv` / `MemoryL0.csv` / `MemoryUB.csv` / `L2Cache.csv` / `ResourceConflictRatio.csv`，精准识别 DVFS 降频、ICache 缺失、L2 命中率低、`bankgroup_cflt` vs `bank_cflt`、FixPipe 未对齐。
+   - `build_optimization_brief` 将物理 Roofline 锚点 + 历史失败禁忌表 + 跨算子 Motif 因果规则 + Tier-5 头文件护栏压缩为 ~2k token 零噪作战简报。
+6. **50 测评点强制闭环 Harness & 裸原语标定脚本**
+   - [tools/closed_loop_harness.py](tools/closed_loop_harness.py)：`init-cases` 生成 50 点实测 Roofline 优先级榜单；`run-round` 强制串联 `静态审计 → 抓 git diff → 跑评测与 msprof → 自动写回实验库（失败自动标 failed/rolled_back）→ 自动吐下一轮 Brief`。
+   - [tools/calibrate_ascendc_910b4.py](tools/calibrate_ascendc_910b4.py)：支持任意昇腾机一键重标定及导出 AscendC UB Bank Conflict 裸内核微基准模板。
 
 ---
 
-## 快速开始（任意 Linux / 910B4 机器）
+## 快速开始
 
 ```bash
 git clone https://github.com/supermeipork/ascend-operator-rag.git
 cd ascend-operator-rag
-pip install numpy requests PyYAML
 
-# 1. 构建统一 SQLite 索引（FTS5 + 向量 + Code Graph + Tier-5 CANN 9.2.1 头文件 + 因果规则 + 历史实验库）
+# 推荐完整安装（含 Tree-sitter C++ AST + BGE Neural Embedding & Cross-Encoder Reranker）
+python3 -m venv .venv && source .venv/bin/activate
+pip install numpy requests PyYAML tree-sitter tree-sitter-cpp fastembed
+
+# 1. 构建完整索引（本地语料 + 官方 ops-nn/catlass/67案例 + 50张ZMD离线核心卡 + Tier-5 11.3k头文件 + BGE 神经向量 + 因果规则）
 python3 src/ascend_rag/cli.py ingest --rebuild
 
-# 2. 运行端到端 10 项测试 + 50 题 RAG 量化评测（Recall@5 / Recall@10 / MRR）
+# 2. 验证 10 项端到端测试 + 70 题硬核 RAG 量化评测（含隐式语义 + 静态内核审计）
 python3 tests/test_rag_eval.py
 python3 tests/eval_rag_metrics.py
 ```
 
-## Agent 调用接口（全部保留在 `integrations/`，按需自行接入）
+## Agent 调用接口（全部位于 `integrations/`，按需自行接入）
 
-- **MCP Server（18 个专业工具）**：
-  - stdio：`python3 src/ascend_rag/mcp_server.py`
-  - Streamable HTTP + REST + OpenAPI 3.1：`python3 src/ascend_rag/cli.py serve --host 127.0.0.1 --port 8765`（MCP 端点 `POST /mcp`）
-- **DSH (`dsh`)**：`integrations/dsh/cordis.patch.stdio.yml` / `cordis.patch.http.yml` + Skill `integrations/dsh/ascend-op-rag.md`
-- **Pi (`pi`)**：原生 TS 扩展 `integrations/pi/ascend-op-rag.ts`（16 个 `ascend_*` 原生工具）+ Skill `integrations/pi/SKILL.md`
-- **Codex / Claude Code**：`integrations/codex/config.toml.snippet`、`integrations/claude/mcp.json`
-- **CLI 示例**：
+- **MCP Server（19 个专业工具）**：stdio (`python3 src/ascend_rag/mcp_server.py`) / Streamable HTTP (`POST http://127.0.0.1:8765/mcp`)
+- **HTTP REST + OpenAPI 3.1**：`python3 src/ascend_rag/cli.py serve --host 127.0.0.1 --port 8765`
+- **DSH / Pi / Codex / Claude**：见 `integrations/dsh/`、`integrations/pi/`、`integrations/codex/`、`integrations/claude/`
+- **50 点闭环 Harness**：
   ```bash
-  python3 src/ascend_rag/cli.py brief --operator PadV3Grad --case-name case_17 --shape 1x16x18x3840 --dtype fp16 --actual-us 65.0 --read-bytes 16777216 --write-bytes 16777216 --metrics-json '{"bank_conflict_ratio":0.35,"scalar_ratio":0.45}'
-  python3 src/ascend_rag/cli.py header DataCopyExtParams
-  python3 src/ascend_rag/cli.py header Intrinsic_vtranspose
-  python3 src/ascend_rag/cli.py rules --bottleneck bank_conflict
-  python3 src/ascend_rag/cli.py search "DataCopyPad stride gap" --soc Ascend910B4 --cann 9.2.1
+  python3 tools/closed_loop_harness.py init-cases cases50.json --operator PadV3Grad
+  python3 tools/closed_loop_harness.py run-round --operator PadV3Grad --repo-dir /path/to/op --kernel-file op_kernel/pad.cpp --hypothesis "..." --modification "..." --msprof-path ./msprof_out
   ```

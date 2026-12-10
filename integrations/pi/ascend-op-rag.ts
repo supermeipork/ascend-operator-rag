@@ -106,6 +106,22 @@ export default function ascendOperatorRagExtension(pi: any) {
   );
 
   register(
+    "ascend_audit_kernel",
+    "Ascend Static Kernel Auditor",
+    "Pre-compile Tree-sitter C++ AST microarchitecture audit: 192KB UB budget, 32B alignment, 512B Bank-Group conflicts, PipeBarrier in loops, SetFlag/WaitFlag balance, hot-loop scalar div/mod, 910B4 BF16/Transpose dtype rules.",
+    {
+      type: "object",
+      properties: {
+        code_or_path: { type: "string" },
+        soc: { type: "string" },
+        dtype: { type: "string" },
+      },
+      required: ["code_or_path"],
+    },
+    "audit_ascendc_kernel"
+  );
+
+  register(
     "ascend_lookup_header",
     "Ascend Tier-5 CANN 9.2.1 Header Truth",
     "Exact lookup against real CANN 9.2.1 AscendC C++ headers (8,703 APIs, 2,166 structs) and official Ascend910B4.ini intrinsic dtypes.",

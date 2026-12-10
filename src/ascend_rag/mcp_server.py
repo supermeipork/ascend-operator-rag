@@ -55,6 +55,24 @@ MCP_TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "audit_ascendc_kernel",
+        "description": (
+            "Static pre-compile AscendC microarchitecture auditor powered by Tree-sitter C++ AST & Ascend910B4.ini: "
+            "checks 192KB UB memory budget, 32B alignment, 512B Bank-Group conflicts, PipeBarrier<PIPE_ALL> inside loops, "
+            "SetFlag/WaitFlag balance, hot-loop runtime div/mod scalar bottlenecks, and 910B4 BF16/Transpose dtype limits."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "code_or_path": {"type": "string", "description": "Path to .cpp/.h file OR inline AscendC C++ snippet"},
+                "soc": {"type": "string"},
+                "dtype": {"type": "string", "default": "fp16"},
+                "format": {"type": "string", "enum": ["md", "json"], "default": "json"},
+            },
+            "required": ["code_or_path"],
+        },
+    },
+    {
         "name": "lookup_cann_header",
         "description": (
             "Tier-5 Executable Ground Truth lookup against REAL CANN 9.2.1 AscendC C++ headers (8,703 __aicore__ APIs, "
@@ -391,6 +409,8 @@ def call_tool(svc: AscendRAGService, name: str, args: dict[str, Any]) -> str:
 
     if name == "build_optimization_brief":
         data = svc.build_optimization_brief(**args)
+    elif name == "audit_ascendc_kernel":
+        data = svc.audit_ascendc_kernel(**args)
     elif name == "lookup_cann_header":
         data = svc.lookup_cann_header(**args)
     elif name == "match_causal_rules":

@@ -8,7 +8,7 @@ from typing import Any
 
 from .config import RAGConfig
 from .db import get_connection, tokenize_for_fts
-from .ingest import compute_local_embedding
+from .embeddings import NeuralEngine
 
 
 def record_experiment(
@@ -162,11 +162,19 @@ def record_experiment(
             ),
         )
         doc_id = cur.fetchone()[0]
-        vec = compute_local_embedding(summary_md, dim=cfg.vector_dim)
+        # Match existing vector table model & dim so mixed dimensions never occur
+        existing = conn.execute("SELECT dim, model FROM doc_vectors LIMIT 1").fetchone()
+        ne = NeuralEngine(cfg)
+        if existing:
+            vec = ne.embed_query(summary_md, target_model=existing["model"], target_dim=existing["dim"])
+            vdim, vmod = int(existing["dim"]), str(existing["model"])
+        else:
+            arr, vmod = ne.embed_texts([summary_md], batch_size=1)
+            vec, vdim = arr[0], int(arr.shape[1])
         conn.execute(
-            "INSERT INTO doc_vectors(doc_id, dim, model, vec) VALUES(?, ?, 'local-hash-384', ?) "
-            "ON CONFLICT(doc_id) DO UPDATE SET vec=excluded.vec",
-            (doc_id, cfg.vector_dim, vec.tobytes()),
+            "INSERT INTO doc_vectors(doc_id, dim, model, vec) VALUES(?, ?, ?, ?) "
+            "ON CONFLICT(doc_id) DO UPDATE SET dim=excluded.dim, model=excluded.model, vec=excluded.vec",
+            (doc_id, vdim, vmod, vec.astype("float32").tobytes()),
         )
         conn.commit()
     finally:

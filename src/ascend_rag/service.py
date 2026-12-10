@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .ast_auditor import HAS_TREE_SITTER, audit_ascendc_kernel
 from .brief import build_optimization_brief, format_brief_markdown, lookup_tier5_header_truth
 from .code_graph import index_repository, query_code_graph
 from .config import RAGConfig, load_config
@@ -199,6 +200,23 @@ class AscendRAGService:
     # 3d. build_optimization_brief (Hardware State Vector -> Zero-Noise Decision Brief)
     def build_optimization_brief(self, **kwargs: Any) -> dict[str, Any]:
         return build_optimization_brief(self.cfg, self.retriever, **kwargs)
+
+    # 3e. audit_ascendc_kernel (Pre-compile Tree-sitter AST + 192KB UB + 512B Bank + Sync + 910B4 Dtype Auditor)
+    def audit_ascendc_kernel(
+        self,
+        code_or_path: str,
+        *,
+        soc: str | None = None,
+        dtype: str = "fp16",
+    ) -> dict[str, Any]:
+        target_soc = soc or self.cfg.target_soc
+        hw = self.cfg.hardware_profile(target_soc)
+        return audit_ascendc_kernel(
+            code_or_path,
+            soc=target_soc,
+            dtype=dtype,
+            ub_limit_bytes=int(hw.get("ub_bytes_per_aiv", 196608)),
+        )
 
     # 4. search_operator_patterns
     def search_operator_patterns(
@@ -449,12 +467,19 @@ class AscendRAGService:
             zmd_cached_cards = conn.execute("SELECT COUNT(*) FROM zmd_card_cache").fetchone()[0]
             truth_cnt = conn.execute("SELECT COUNT(*) FROM cann_api_truth").fetchone()[0]
             rule_cnt = conn.execute("SELECT COUNT(*) FROM causal_rules").fetchone()[0]
+            vec_row = conn.execute("SELECT COUNT(*) AS c, MAX(model) AS m FROM doc_vectors").fetchone()
         finally:
             conn.close()
 
         zmd_info = self.zmd.discover() if (include_zmd_remote and self.cfg.zmd_enabled) else {"enabled": False}
         return {
             "target_env": {"soc": self.cfg.target_soc, "cann_version": self.cfg.target_cann_version},
+            "engines": {
+                "ast_engine": "tree-sitter-cpp" if HAS_TREE_SITTER else "regex-fallback",
+                "vector_count": int(vec_row["c"]) if vec_row else 0,
+                "vector_model": vec_row["m"] if vec_row else "",
+                "reranker_model": self.retriever.neural.rerank_model_id,
+            },
             "local_index": {
                 "document_chunks": doc_total,
                 "by_layer": by_layer,
