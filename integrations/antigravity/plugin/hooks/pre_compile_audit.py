@@ -16,12 +16,20 @@ BUILD_CMD_RE = re.compile(r"\b(bisheng|ccec|cmake|build\.sh|msopgen|bash\s+build
 
 
 def _find_rag_src() -> Path | None:
+    for i, a in enumerate(sys.argv[1:]):
+        if a == "--root" and i + 2 < len(sys.argv):
+            p = Path(sys.argv[i + 2]) / "src"
+            if (p / "ascend_rag").is_dir():
+                return p
     env = os.environ.get("ASCEND_RAG_ROOT")
     if env and (Path(env) / "src" / "ascend_rag").is_dir():
         return Path(env) / "src"
     cand = Path(__file__).resolve().parents[4] / "src"
     if (cand / "ascend_rag").is_dir():
         return cand
+    home_cand = Path.home() / "ascend-operator-rag" / "src"
+    if (home_cand / "ascend_rag").is_dir():
+        return home_cand
     return None
 
 

@@ -1,5 +1,7 @@
 {
-  "name": "ascend-operator-rag",
+  "name": "ascend-rag",
+  "version": "3.1.0",
+  "description": "First-Principles Ascend 910B4 + CANN 9.2.1 Operator Optimization RAG (7-tool extreme MCP, 910B4 silicon anchor & pre-compile UB audit hooks, AGENTS rule, extreme-opt skill)",
   "author": "supermeipork",
   "repository": "https://github.com/supermeipork/ascend-operator-rag"
 }

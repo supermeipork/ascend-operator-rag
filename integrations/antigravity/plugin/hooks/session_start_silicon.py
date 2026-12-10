@@ -9,6 +9,11 @@ from pathlib import Path
 
 
 def _find_rag_root() -> Path | None:
+    for i, a in enumerate(sys.argv[1:]):
+        if a == "--root" and i + 2 < len(sys.argv):
+            p = Path(sys.argv[i + 2])
+            if p.is_dir():
+                return p
     env = os.environ.get("ASCEND_RAG_ROOT")
     if env and Path(env).is_dir():
         return Path(env)
@@ -16,6 +21,9 @@ def _find_rag_root() -> Path | None:
     cand = Path(__file__).resolve().parents[4]
     if (cand / "corpus" / "hardware_baselines" / "ascend910b4-empirical-calibration.json").is_file():
         return cand
+    home_cand = Path.home() / "ascend-operator-rag"
+    if (home_cand / "corpus" / "hardware_baselines" / "ascend910b4-empirical-calibration.json").is_file():
+        return home_cand
     return None
 
 
