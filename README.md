@@ -1,6 +1,6 @@
-# Ascend Operator Intelligence RAG v3.0 (`ascend-operator-rag`)
+# Ascend Operator Intelligence RAG v3.1 (`ascend-operator-rag`)
 
-基于**第一性原理**、面向 **Ascend 910B4 / 910B3 / 910C + CANN 9.2.1** 算子极限调优的完整研发智能系统（**Tree-sitter C++ AST + BGE Neural Embedding & Cross-Encoder Reranker + Tier-5 真实 CANN 头文件真值 + 实机 910B4 物理标定 + 华为官方算子源码仓 + ZMD 30+ 知识库联邦 + 静态微架构审计 + 50 点强制闭环 Harness**）。
+基于**第一性原理**、并在真实 **Ascend 910B4 + CANN 9.2.1** 硅片上完成 BiSheng AscendC 裸内核微基准与 `msprof op` 8-CSV 实测标定的极限算子优化 RAG 系统（**Tree-sitter C++ AST + BGE Neural Embedding & Cross-Encoder Reranker + Tier-5 真实 CANN 头文件真值 + 实机 910B4 硅片实证表 + 华为官方算子源码仓 + ZMD 30+ 知识库联邦 + 静态微架构审计 + 50 点强制闭环 Harness + Antigravity/Gemini 原生插件**）。
 
 ---
 
@@ -13,9 +13,13 @@
    - 用真实 `tree-sitter-cpp` 解析 Host Tiling ↔ `TilingData` ↔ Kernel ↔ API 依赖图。
 3. **预编译静态微架构审计器（`audit_ascendc_kernel`）**
    - 编译前毫秒级静态检查：**192 KB UB 静态预算溢出**、32B 对齐、910B4 **512B Bank-Group 冲突**、循环内 `PipeBarrier<PIPE_ALL>()`、热循环标量除/模、`SetFlag/WaitFlag` 失衡、`DataCopyPad` stride gap 陷阱、`Ascend910B4.ini` 原生不支持 BF16 Vector / FP32 Transpose、`SetAtomicAdd` 未配 `SetAtomicNone`。
-4. **Tier-5 实机真值层（采自真实 910B4 + CANN 9.2.1）**
+4. **Tier-5 实机硅片真值层（采自真实 Ascend 910B4 + CANN 9.2.1）**
    - **2,188 个 CANN 9.2.1 官方 AscendC 头文件**解析出的 **11,310 条真值声明**（8,703 `__aicore__` API + 2,166 Struct + 263 Enum + `Ascend910B4.ini` 全量 `Intrinsic_*` dtype 表）。
-   - **实机 910B4 尺寸感知带宽标定曲线**（冷 L2 AI Core 527.93 GB/s、大 Copy 584.25 GB/s、热 L2 670.20 GB/s、Cube FP16 235.08 TFLOPS、纯设备向量底线 1.58 us、96MB L2、16 Bank-Group 512B 周期）。
+   - **实机 `msprof op` + BiSheng AscendC 微基准标定真值**：
+     - 40 AIV / 20 AIC / 实测额定频率 **`1650 MHz`** / 96 MiB L2 / `msprof op` 冷 L2 48MB `Add` 实测整卡 HBM 有效带宽 **`1,088 GB/s`** / Cube FP16 **`235.08 TFLOPS`**；
+     - **UB Bank-Conflict 实证**：512B 周期下 `+0/+32/+64/+128/+512/+1024B` 满冲突（344 us），**`+256B` / `+768B` 稳定提速 `1.82×`（189.7 us）**；
+     - **同步原语实证**：热循环下 `TQue EnQue/DeQue`（261 us）比 `SetFlag/WaitFlag`（103.2 us）慢 **`2.53×`**，`PipeBarrier<PIPE_ALL>()` 额外拖慢 **`+35.3%`**；
+     - **DMA 粒度实证**：40-AIV `DataCopy 16KB`（`643.4 GB/s`）比 `256B`（`157.6 GB/s`）快 **`4.1×`**；对齐 `DataCopyPad >= 16KB` 零损耗（`643.5 GB/s`），2B 非对齐仅损 4%，但 `256B` 非对齐骤降至 `131.9 GB/s`。
 5. **官方 `msprof op` 全 8-CSV 目录解析器 + 硬件状态向量零噪简报（`build_optimization_brief`）**
    - 原生解析 `OpBasicInfo.csv` / `PipeUtilization.csv` / `ArithmeticUtilization.csv` / `Memory.csv` / `MemoryL0.csv` / `MemoryUB.csv` / `L2Cache.csv` / `ResourceConflictRatio.csv`，精准识别 DVFS 降频、ICache 缺失、L2 命中率低、`bankgroup_cflt` vs `bank_cflt`、FixPipe 未对齐。
    - `build_optimization_brief` 将物理 Roofline 锚点 + 历史失败禁忌表 + 跨算子 Motif 因果规则 + Tier-5 头文件护栏压缩为 ~2k token 零噪作战简报。

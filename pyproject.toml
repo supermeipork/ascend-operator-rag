@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ascend-operator-rag"
-version = "3.0.0"
+version = "3.1.0"
 description = "Best-in-Class Ascend CANN Operator Intelligence RAG (Tree-sitter C++ AST + BGE Neural Embedding & Cross-Encoder Reranker + Tier-5 CANN 9.2.1 Headers + Real 910B4 Empirical Calibration + Official ops-nn/catlass/67-Cases + ZMD Wiki 30+ KBs + Static UB Auditor + Closed-Loop 50-Case Harness)"
 requires-python = ">=3.10"
 dependencies = [
