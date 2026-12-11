@@ -1,15 +1,25 @@
 /**
- * Pi 1.9.1 Native In-Process Extension: Ascend 910B4 Extreme Operator Optimization Machine (v4.1)
+ * Pi 1.9.1 Native In-Process Extension: Ascend 910B4 Extreme Operator Optimization Machine (v4.2)
  *
- * Built specifically for daily interactive `wsl -> pi` extreme operator sprints (50-case 910B4 + fiftyevaluation):
- * 1. before_agent_start      : KV-cache-preserving silicon truth + active sprint frontier injection.
- * 2. tool_call               : Hard 7-file whitelist + immutable harness lock + pre-compile Tree-sitter AST audit.
- * 3. tool_result             : Surgical Bash stdout entropy pruner (protects Flash model KV attention).
- * 4. agent_before_settle     : Automatic work2api 503/quota multi-model failover (keeping thinking=max)
- *                              + Anti-Premature-Stop Guard during active sprints.
- * 5. Native Atomic Tools     : `ascend_nb_eval` (4-stage funnel on nb + Pareto check) &
- *                              `ascend_git_verdict` (atomic git promote/rollback + mandatory RAG Tabu write-back).
- * 6. Interactive TUI Helpers : Live footer status bar, `/sprint-status`, `/sprint-failover`, `/sprint-go`.
+ * Built for zero-friction daily workflow: `cd ~/confusiontransposeD && pi` -> "将confusiontransposeD优化到极限"
+ *
+ * 1. Natural-Language Auto-Sprint Ignition (`before_agent_start`):
+ *    Automatically detects extreme-optimization intent (e.g. "优化到极限", "50点", "极限性能") in any AscendC
+ *    repo and activates the full Autonomous Sprint Protocol via KV-cache-preserving `systemPromptOptions.sections`.
+ * 2. 3 Native Atomic Hardware Tools (`pi.registerTool`):
+ *    - `ascend_nb_eval`    : Auto-bootstraps `nb:~/fiftyevaluation` if missing (from local WSL `/home/jack/fiftyevaluation`),
+ *                            locks harness read-only, runs Stage 0 whitelist+AST audit -> rsync 7 files -> check_submit +
+ *                            judge_npu.py (fast/compass/multiseed) -> rank_compass_headroom + Pareto verdict.
+ *    - `ascend_git_verdict`: Atomic `git commit` promote or `git checkout` rollback + remote champion resync + RAG Tabu write-back.
+ *    - `ascend_nb_sweep`   : Remote batch parameter sweeper on `nb` (tests N macro/constant variants on target cases without
+ *                            dirtying local git, returns sorted empirical table).
+ * 3. Hard Guardrails & Flash Context Entropy Pruner (`tool_call` + `tool_result`):
+ *    7-file whitelist, immutable harness lock, pre-compile Tree-sitter AST audit, and 3.5x Bash log compression.
+ * 4. Multi-Round Autonomous Loop + Official DeepSeek Priority + Cross-Model Failover (`agent_end` + `agent_before_settle`):
+ *    - Primary model: `cc-switch-deep-seek/deepseek-flash` (official DeepSeek V4.1 Flash, thinking=max).
+ *    - Automatic failover ring across work2api backups (`minimax-m4`, `kimi-k3.1-pro`, `max-model`, `deepseek-v4.1-flash-sg`).
+ *    - Up to MAX_AUTO_ROUNDS=20 self-driving scientific rounds per prompt (Esc stops immediately), auto-triggering
+ *      Breakthrough Anti-Prior Mode + optional heterogeneous model switch after 3 consecutive niche stalls!
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
@@ -21,15 +31,18 @@ import path from "node:path";
 const RAG_ROOT = process.env.ASCEND_RAG_ROOT || "/home/jack/ascend-operator-rag";
 const RAG_PYTHON = path.join(RAG_ROOT, ".venv/bin/python");
 const CALIB_JSON = path.join(RAG_ROOT, "corpus/hardware_baselines/ascend910b4-empirical-calibration.json");
+const LOCAL_EVAL_MIRROR = process.env.ASCEND_LOCAL_EVAL_DIR || "/home/jack/fiftyevaluation";
 const DEFAULT_REMOTE_HOST = process.env.ASCEND_REMOTE_HOST || "nb";
 const DEFAULT_REMOTE_EVAL_DIR = process.env.ASCEND_REMOTE_EVAL_DIR || "~/fiftyevaluation";
+const MAX_AUTO_ROUNDS = Number(process.env.ASCEND_MAX_AUTO_ROUNDS || "20");
 
-// Ordered work2api failover ring (all configured with thinkingLevelMap -> max)
+// Official DeepSeek V4.1 Flash first, followed by heterogeneous work2api pools
 const FAILOVER_RING: Array<[string, string]> = [
-  ["work2api", "workbuddy/deepseek-v4.1-flash-sg"],
+  ["cc-switch-deep-seek", "deepseek-flash"],
   ["work2api", "workbuddy/minimax-m4"],
   ["work2api", "kimi-k3.1-pro"],
   ["work2api", "workbuddy/max-model"],
+  ["work2api", "workbuddy/deepseek-v4.1-flash-sg"],
 ];
 
 const IMMUTABLE_SEGMENTS = [
@@ -59,7 +72,13 @@ const BUILD_CMD_RE = /\b(bisheng|ccec|cmake|build\.sh|msopgen|bash\s+build|make\
 const HARNESS_MUTATE_RE =
   /(?:sed\s+-i|perl\s+-i|>\s*|tee\s+|rm\s+|mv\s+|cp\s+\S+\s+)[^\n]*(?:fiftyevaluation\/)?(?:harness\/|runner\/|data\/cases50|data\/tbest_roofline|env\.sh)/i;
 const SRC_PATH_RE = /[^\s"';&|()<>]+\.(?:cpp|h|hpp)\b/gi;
-const TRANSIENT_POOL_ERR_RE = /(503|429|quota_exhausted|account_unavailable|rate.?limit|overloaded|capacity)/i;
+const TRANSIENT_POOL_ERR_RE = /(503|429|quota_exhausted|account_unavailable|rate.?limit|overloaded|capacity|timeout)/i;
+const EXTREME_INTENT_RE = /(优化到极限|压榨到极限|极限优化|极限性能|50\s*个?点|extreme.*opt|sprint|push.*limit|roofline)/i;
+const READONLY_INTENT_RE = /(不要编辑|不要修改|只读|别改|先分析|问一下|只做.*确认|不要跑)/i;
+
+function isAscendOpRepo(cwd: string): boolean {
+  return fs.existsSync(path.join(cwd, "op_kernel")) && fs.existsSync(path.join(cwd, "op_host"));
+}
 
 function loadSiliconAnchor(cwd: string): string {
   let note =
@@ -93,13 +112,13 @@ function loadSiliconAnchor(cwd: string): string {
       const topSummary = top
         .map(
           (t: any) =>
-            `case ${t.case_id} (${t.niche}, ${t.time_us}us vs ${t.tbest_us}us, +${t.recoverable_total_pts}pts)`
+            `case ${t.case_id} (${t.niche}, ${t.time_us}us vs ${t.tbest_us}us, +${t.recoverable_total_pts}pts, ${t.pts_per_us_saved} pts/us)`
         )
         .join("; ");
       frontier =
         `\nActive Sprint Frontier: champion=${st.champion_commit || "?"} score=${st.champion?.score ?? "?"} ` +
-        `promotions=${st.promotions ?? 0} recoverable=${st.headroom?.total_recoverable_pts ?? "?"}pts. ` +
-        `Top gradient targets: ${topSummary || "none"}.`;
+        `promotions=${st.promotions ?? 0} recoverable=${st.headroom?.total_recoverable_pts ?? "?"}pts ` +
+        `stalls=${JSON.stringify(st.stalls_by_niche || {})}.\nTop gradient targets: ${topSummary || "none"}.`;
     }
   } catch {
     // ignore
@@ -108,12 +127,33 @@ function loadSiliconAnchor(cwd: string): string {
   return (
     note +
     frontier +
-    "\nMachine Mandate: Prefer atomic tools `ascend_nb_eval` (4-stage funnel on nb) and `ascend_git_verdict` " +
-    "(promote/rollback + RAG Tabu write-back), alongside direct MCP tools (`rank_compass_headroom`, " +
-    "`build_optimization_brief`, `inspect_kernel_isa`, `solve_ub_schedule`, `lookup_cann_header`, `audit_ascendc_kernel`). " +
-    "Test strictly 1 orthogonal hypothesis per round; never overfit input values."
+    "\nMachine Mandate: Use native atomic tools `ascend_nb_eval`, `ascend_git_verdict`, `ascend_nb_sweep` + direct MCP tools " +
+    "(`rank_compass_headroom`, `build_optimization_brief`, `inspect_kernel_isa`, `solve_ub_schedule`, `lookup_cann_header`, `audit_ascendc_kernel`)."
   );
 }
+
+const AUTONOMOUS_SPRINT_PROTOCOL = [
+  "[AUTONOMOUS EXTREME SPRINT PROTOCOL — ACTIVATED]",
+  "You are running in Self-Driving Extreme Operator Optimization Mode inside a 7-file AscendC repository on Ascend 910B4 (`ssh nb` + `fiftyevaluation`).",
+  "Execute this EXACT closed loop WITHOUT asking permission between rounds:",
+  "1. PHASE 0 (Baseline + ISA Autopsy):",
+  '   - If `.opt_sprint_state.json` does not exist yet: call `ascend_nb_eval(mode="compass")` (auto-bootstraps `nb:~/fiftyevaluation` if missing!) and immediately call `ascend_git_verdict(action="promote", niche="baseline", hypothesis="anchor baseline")` to lock the baseline champion.',
+  '   - Call `inspect_kernel_isa(target_path="nb:~/fiftyevaluation/code/build_out")` to inspect `.text` size, 16KiB ICache occupancy, stack frame bytes, and spills per `schMode`.',
+  "2. TARGET SELECTION (Marginal Score Gradient):",
+  "   - Always attack the #1 target from `top_5_targets` (highest `recoverable_total_pts` & `pts_per_us_saved`). NEVER waste rounds on `saturated_count` cases (`>97.5 pts`).",
+  "   - Remember 45/50 cases are micro (`<=32KB`, `tbest~3.28us` = 5,412 cycles: `.text`, 0 stack, 0 TPipe, `blk=1` rule everything); cases 29/30 are `64KB`; cases 31/32/33 are `2-4MiB` (Cold-L2 HBM 1,088 GB/s + 512B Bank `+256B` + 40-AIV balance).",
+  "3. SINGLE-VARIABLE ORTHOGONAL MUTATION:",
+  "   - Call `build_optimization_brief` FIRST to read the Tabu List (never repeat a rolled-back idea!).",
+  "   - Verify any AscendC API via `lookup_cann_header`; solve UB/512B-bank offsets via `solve_ub_schedule`; use `ascend_nb_sweep` when sweeping discrete tiling/blockDim/threshold constants instead of guessing one by one.",
+  "   - Apply STRICTLY ONE minimal orthogonal hypothesis within the 7 whitelisted files.",
+  "4. 4-STAGE FUNNEL & PARETO VERDICT:",
+  '   - Screen fast: `ascend_nb_eval(mode="fast", only_cases="<niche_ids>")`.',
+  '   - If improved: gate full `ascend_nb_eval(mode="compass", run_multiseed=(promotions % 5 == 4))`.',
+  '   - Call `ascend_git_verdict(action="promote"|"rollback", niche=..., hypothesis=..., failure_reason=...)` on EVERY tested round!',
+  "   - Only promote when verdict is `PROMOTE_READY` (`50/50 Pass`, score gain >= +0.05, Pass B cold-ICache <= +0.08us, Pass C cold-L2 <= -1.5%).",
+  "5. ANTI-COLLAPSE BREAKTHROUGH:",
+  "   - When `breakthrough_mode_triggered: true` (stalls >= 3 on a niche), STOP constant tweaks. Read raw `msobjdump` + `msprof` and execute a structural/algorithmic redesign (e.g. kill residual TQueBind, split hot/cold `.text`, fuse 1-call 5HD+DataCopy, change split axis, or constexpr specialize hot geometry).",
+].join("\n");
 
 function checkImmutableOrWhitelist(filePath: string, cwd: string): string | null {
   const norm = filePath.replace(/\\/g, "/");
@@ -167,9 +207,7 @@ function runPreCompileAudit(cmd: string, cwd: string): string | null {
   }
   for (const rel of getModifiedGitFiles(cwd)) {
     const abs = path.resolve(cwd, rel);
-    if (/\.(cpp|h|hpp)$/i.test(abs) && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-      candidates.add(abs);
-    }
+    if (/\.(cpp|h|hpp)$/i.test(abs) && fs.existsSync(abs) && fs.statSync(abs).isFile()) candidates.add(abs);
   }
 
   const ascendFiles: string[] = [];
@@ -233,7 +271,7 @@ function pruneVerboseBashOutput(text: string): string | null {
 
   const pruned = [
     ...head,
-    `\n... [Pi Ascend-Machine Entropy Pruner: compressed ${text.length} chars / ${lines.length} lines to preserve Flash model KV attention] ...`,
+    `\n... [Pi Ascend-Machine Entropy Pruner: compressed ${text.length} chars / ${lines.length} lines to preserve KV attention] ...`,
     ...(highlights.length > 0 ? ["--- Key Signals (Errors / Scores / Compass / ISA) ---", ...highlights] : []),
     "--- Tail ---",
     ...tail,
@@ -242,35 +280,38 @@ function pruneVerboseBashOutput(text: string): string | null {
   return pruned.length < text.length ? pruned : null;
 }
 
-function refreshFooterStatus(ctx: any) {
+function refreshFooterStatus(ctx: any, autoRounds = 0, sprintActive = false) {
   try {
     const cwd = ctx.cwd || process.cwd();
     const mId = ctx.model ? `${ctx.model.id}` : "no-model";
     const th = ctx.thinkingLevel || "max";
-    let sprintPart = "idle";
+    let sprintPart = sprintActive ? `sprint r=${autoRounds}/${MAX_AUTO_ROUNDS}` : "ready";
     const sf = path.join(cwd, ".opt_sprint_state.json");
     if (fs.existsSync(sf)) {
       const st = JSON.parse(fs.readFileSync(sf, "utf-8"));
       const top = ((st.headroom || {}).top_targets || [])[0];
-      sprintPart = `score=${st.champion?.score ?? "?"} prom=${st.promotions ?? 0}${top ? ` top=c${top.case_id}(${top.niche})` : ""}`;
+      sprintPart =
+        `score=${st.champion?.score ?? "?"} prom=${st.promotions ?? 0}` +
+        (sprintActive ? ` auto=${autoRounds}/${MAX_AUTO_ROUNDS}` : "") +
+        (top ? ` top=c${top.case_id}(${top.niche})` : "");
     }
-    ctx.ui?.setStatus?.("ascend-machine", `910B4 v4.1 | ${mId}:${th} | ${sprintPart}`);
+    ctx.ui?.setStatus?.("ascend-machine", `910B4 v4.2 | ${mId}:${th} | ${sprintPart}`);
   } catch {
     // ignore in non-TUI mode
   }
 }
 
 export default function ascendExtremeMachine(pi: ExtensionAPI) {
-  let stopGuardFiredThisRun = false;
+  let autoRoundsThisPrompt = 0;
+  let sprintActiveThisPrompt = false;
   let failoversThisRun = 0;
   let lastRunErrorMsg = "";
+  let heterogeneousSwitchDone = false;
 
-  // Footer status tracking
   pi.on("session_start", async (_event, ctx) => refreshFooterStatus(ctx));
-  pi.on("model_select", async (_event, ctx) => refreshFooterStatus(ctx));
-  pi.on("thinking_level_select", async (_event, ctx) => refreshFooterStatus(ctx));
+  pi.on("model_select", async (_event, ctx) => refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt));
+  pi.on("thinking_level_select", async (_event, ctx) => refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt));
 
-  // Capture last assistant errorMessage from low-level run so agent_before_settle can trigger failover
   pi.on("agent_end", async (event) => {
     lastRunErrorMsg = "";
     const msgs: any[] = Array.isArray((event as any).messages) ? (event as any).messages : [];
@@ -280,16 +321,28 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
     }
   });
 
-  // 1. KV-cache-preserving silicon truth & active frontier injection
+  // 1. KV-cache-preserving silicon truth + natural-language Auto-Sprint ignition
   pi.on("before_agent_start", async (event, ctx) => {
-    stopGuardFiredThisRun = false;
-    failoversThisRun = 0;
-    lastRunErrorMsg = "";
     const cwd = event.systemPromptOptions?.cwd || ctx.cwd || process.cwd();
+    if (event.messageType === "user") {
+      autoRoundsThisPrompt = 0;
+      failoversThisRun = 0;
+      lastRunErrorMsg = "";
+      heterogeneousSwitchDone = false;
+      const promptText = String((event as any).prompt || "");
+      sprintActiveThisPrompt =
+        EXTREME_INTENT_RE.test(promptText) &&
+        !READONLY_INTENT_RE.test(promptText) &&
+        (isAscendOpRepo(cwd) || fs.existsSync(path.join(cwd, ".opt_sprint_state.json")));
+    }
+
     if (event.systemPromptOptions?.sections) {
       event.systemPromptOptions.sections["ascend_910b4_silicon_machine"] = loadSiliconAnchor(cwd);
+      if (sprintActiveThisPrompt || fs.existsSync(path.join(cwd, ".opt_sprint_state.json"))) {
+        event.systemPromptOptions.sections["ascend_autonomous_sprint_protocol"] = AUTONOMOUS_SPRINT_PROTOCOL;
+      }
     }
-    refreshFooterStatus(ctx);
+    refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt);
   });
 
   // 2. Hard 7-file / immutable harness guard + pre-compile Tree-sitter AST audit
@@ -321,7 +374,7 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
     }
   });
 
-  // 3. Surgical Bash log compression BEFORE entering Flash model KV context
+  // 3. Surgical Bash log compression BEFORE entering KV context
   pi.on("tool_result", async (event) => {
     if (event.toolName !== "bash" || !Array.isArray(event.content)) return;
     let changed = false;
@@ -338,102 +391,161 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
     if (changed) return { content: newContent };
   });
 
-  // 4. Automatic work2api 503/quota failover + Anti-Premature-Stop Guard
+  // 4. Automatic 503/quota failover + Multi-Round Self-Driving Sprint Heartbeat (up to MAX_AUTO_ROUNDS)
   pi.on("agent_before_settle", async (event, ctx) => {
-    // 4a. Detect transient 503 / quota_exhausted captured in agent_end and auto-failover!
     const entries: any[] = Array.isArray(event.entries) ? event.entries : [];
-    const errMsg = lastRunErrorMsg;
 
-    if (errMsg && TRANSIENT_POOL_ERR_RE.test(errMsg) && failoversThisRun < FAILOVER_RING.length - 1) {
-      lastRunErrorMsg = "";
+    // 4a. Automatic failover on 503 / quota_exhausted / rate_limit
+    if (lastRunErrorMsg && TRANSIENT_POOL_ERR_RE.test(lastRunErrorMsg) && failoversThisRun < FAILOVER_RING.length - 1) {
       const curId = ctx.model?.id || "";
-      const curIdx = FAILOVER_RING.findIndex(([, mid]) => mid === curId);
+      const curProv = ctx.model?.provider || "";
+      lastRunErrorMsg = "";
+      const curIdx = FAILOVER_RING.findIndex(([p, mid]) => p === curProv && mid === curId);
       for (let step = 1; step < FAILOVER_RING.length; step++) {
         const [prov, mid] = FAILOVER_RING[(curIdx + step + FAILOVER_RING.length) % FAILOVER_RING.length];
         const nextModel = ctx.modelRegistry?.find?.(prov, mid);
-        if (nextModel) {
-          const ok = await pi.setModel(nextModel);
-          if (ok) {
-            try {
-              pi.setThinkingLevel("max");
-            } catch {
-              // ignore if model caps below max
-            }
-            failoversThisRun += 1;
-            ctx.ui?.notify?.(`[Auto-Failover] ${curId} hit 503/quota -> switched to ${prov}/${mid} (thinking=max)`, "warning");
-            refreshFooterStatus(ctx);
-            return {
-              entries: [
-                ...entries,
-                {
-                  type: "custom_message",
-                  customType: "ascend-auto-failover",
-                  content: `[Auto-Failover] Previous model (${curId}) returned quota/503. Switched seamlessly to ${prov}/${mid} (thinking=max). Continue the current step immediately.`,
-                  display: true,
-                },
-              ],
-              continue: true,
-            };
+        if (nextModel && (await pi.setModel(nextModel))) {
+          try {
+            pi.setThinkingLevel("max");
+          } catch {
+            // ignore
           }
+          failoversThisRun += 1;
+          ctx.ui?.notify?.(`[Auto-Failover] ${curProv}/${curId} errored -> switched to ${prov}/${mid} (thinking=max)`, "warning");
+          refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt);
+          return {
+            entries: [
+              ...entries,
+              {
+                type: "custom_message",
+                customType: "ascend-auto-failover",
+                content: `[Auto-Failover] Switched seamlessly to ${prov}/${mid} (thinking=max). Resume the exact step you were executing.`,
+                display: true,
+              },
+            ],
+            continue: true,
+          };
         }
       }
     }
 
-    // 4b. Anti-Premature-Stop Guard (active ONLY when .opt_sprint_state.json exists in cwd)
-    if (stopGuardFiredThisRun) return;
+    // 4b. Multi-Round Autonomous Sprint Heartbeat (ONLY when sprint is active or .opt_sprint_state.json exists)
     const cwd = ctx.cwd || process.cwd();
     const stateFile = path.join(cwd, ".opt_sprint_state.json");
-    if (!fs.existsSync(stateFile)) return;
+    const hasState = fs.existsSync(stateFile);
+    if (!sprintActiveThisPrompt && !hasState) return;
+    if (autoRoundsThisPrompt >= MAX_AUTO_ROUNDS) {
+      ctx.ui?.notify?.(`[Sprint Complete] Reached MAX_AUTO_ROUNDS=${MAX_AUTO_ROUNDS}. Run /sprint-go to continue another batch.`, "info");
+      return;
+    }
 
-    const reasons: string[] = [];
     const dirty = getModifiedGitFiles(cwd);
     if (dirty.length > 0) {
-      reasons.push(
-        `Uncommitted edits remain (${dirty.slice(0, 5).join(", ")}). Call \`ascend_nb_eval\` + \`ascend_git_verdict\` (promote or rollback) before stopping.`
-      );
-    }
-
-    try {
-      const state = JSON.parse(fs.readFileSync(stateFile, "utf-8"));
-      const hr = state.headroom || {};
-      const recPts = Number(hr.total_recoverable_pts || 0);
-      const top = (hr.top_targets || [])[0];
-      const stalls = state.stalls_by_niche || {};
-      if (top && recPts > 1.5 && Number(stalls[top.niche] || 0) < 3) {
-        reasons.push(
-          `Sprint NOT converged: ${recPts.toFixed(2)} recoverable pts remain (top niche: ${top.niche}, case ${top.case_id}: ${top.time_us}us vs ${top.tbest_us}us). Continue optimizing or trigger Breakthrough Mode.`
-        );
-      }
-    } catch {
-      // ignore
-    }
-
-    if (reasons.length > 0) {
-      stopGuardFiredThisRun = true;
+      autoRoundsThisPrompt += 1;
+      refreshFooterStatus(ctx, autoRoundsThisPrompt, true);
       return {
         entries: [
           ...entries,
           {
             type: "custom_message",
-            customType: "ascend-anti-early-stop",
-            content: "ANTI-PREMATURE-STOP GUARD:\n- " + reasons.join("\n- "),
+            customType: "ascend-sprint-heartbeat",
+            content:
+              `[AUTONOMOUS HEARTBEAT ${autoRoundsThisPrompt}/${MAX_AUTO_ROUNDS}] Uncommitted edits exist (${dirty.slice(0, 5).join(", ")}). ` +
+              "Do NOT stop yet: run `ascend_nb_eval` and then `ascend_git_verdict(action='promote'|'rollback', ...)` to record this round cleanly.",
             display: true,
           },
         ],
         continue: true,
       };
     }
+
+    if (!hasState && sprintActiveThisPrompt) {
+      autoRoundsThisPrompt += 1;
+      refreshFooterStatus(ctx, autoRoundsThisPrompt, true);
+      return {
+        entries: [
+          ...entries,
+          {
+            type: "custom_message",
+            customType: "ascend-sprint-heartbeat",
+            content:
+              `[AUTONOMOUS HEARTBEAT ${autoRoundsThisPrompt}/${MAX_AUTO_ROUNDS}] Baseline not anchored yet. ` +
+              "Call `ascend_nb_eval(mode='compass')` followed by `ascend_git_verdict(action='promote', niche='baseline', hypothesis='anchor baseline')`.",
+            display: true,
+          },
+        ],
+        continue: true,
+      };
+    }
+
+    try {
+      const state = JSON.parse(fs.readFileSync(stateFile, "utf-8"));
+      const hr = state.headroom || {};
+      const recPts = Number(hr.total_recoverable_pts || 0);
+      const targets: any[] = hr.top_targets || [];
+      const stalls = state.stalls_by_niche || {};
+
+      // Find the highest-gradient niche that hasn't exhausted both standard (0..2) and breakthrough (3..5) budgets
+      const nextTarget = targets.find((t) => Number(stalls[t.niche] || 0) < 6);
+      if (nextTarget && recPts > 1.0) {
+        const nStalls = Number(stalls[nextTarget.niche] || 0);
+        const isBreakthrough = nStalls >= 3;
+        autoRoundsThisPrompt += 1;
+
+        // Optional cross-model heterogeneous perspective switch on first breakthrough stall!
+        let switchNote = "";
+        if (isBreakthrough && !heterogeneousSwitchDone && ctx.model?.provider === "cc-switch-deep-seek") {
+          for (const [prov, mid] of FAILOVER_RING.slice(1, 3)) {
+            const alt = ctx.modelRegistry?.find?.(prov, mid);
+            if (alt && (await pi.setModel(alt))) {
+              try {
+                pi.setThinkingLevel("max");
+              } catch {
+                // ignore
+              }
+              heterogeneousSwitchDone = true;
+              switchNote = ` [Heterogeneous Breakthrough Switch -> ${prov}/${mid} for fresh structural perspective!]`;
+              break;
+            }
+          }
+        }
+
+        refreshFooterStatus(ctx, autoRoundsThisPrompt, true);
+        return {
+          entries: [
+            ...entries,
+            {
+              type: "custom_message",
+              customType: "ascend-sprint-heartbeat",
+              content:
+                `[AUTONOMOUS HEARTBEAT ${autoRoundsThisPrompt}/${MAX_AUTO_ROUNDS}] Champion score=${state.champion?.score} ` +
+                `(recoverable=${recPts.toFixed(2)} pts). Next highest-gradient target: niche=\`${nextTarget.niche}\` ` +
+                `case ${nextTarget.case_id} (${nextTarget.time_us}us vs tbest ${nextTarget.tbest_us}us, +${nextTarget.recoverable_total_pts}pts, stalls=${nStalls}).` +
+                switchNote +
+                "\n" +
+                (isBreakthrough
+                  ? "MODE=BREAKTHROUGH ANTI-PRIOR: >=3 stalls on this niche. Do NOT tweak minor constants — inspect `inspect_kernel_isa` & `msprof` and perform a structural/algorithmic redesign!"
+                  : "MODE=ORTHOGONAL SINGLE-VARIABLE: Check `build_optimization_brief` Tabu List, apply ONE surgical patch (or sweep via `ascend_nb_sweep`), evaluate via `ascend_nb_eval`, and finalize via `ascend_git_verdict`."),
+              display: true,
+            },
+          ],
+          continue: true,
+        };
+      }
+    } catch {
+      // ignore malformed state
+    }
   });
 
-  // 5. Native Atomic Tool #1: `ascend_nb_eval` (4-Stage Funnel on nb + Headroom + Pareto Verdict)
+  // 5. Native Atomic Tool #1: `ascend_nb_eval` (Auto-bootstraps nb:~/fiftyevaluation + 4-stage funnel + Pareto check)
   pi.registerTool({
     name: "ascend_nb_eval",
     label: "Ascend 910B4 Eval Funnel",
     description:
       "Atomic 4-stage hardware evaluation funnel on Ascend 910B4 (nb): " +
-      "(0) enforces 7-file whitelist + Tree-sitter AST audit, (1) rsyncs 7 files to nb, " +
-      "(2/3) runs check_submit.py + judge_npu.py (fast --only OR full --opt-compass --calibrate-floor + optional multiseed), " +
-      "computes exact score gradients via rank_compass_headroom & Pareto comparison vs champion, and saves .opt_last_eval.json.",
+      "auto-bootstraps `nb:~/fiftyevaluation` from local WSL mirror if missing (locking harness/data/runner read-only), " +
+      "enforces 7-file whitelist + Tree-sitter AST audit, rsyncs 7 files to nb, runs check_submit.py + judge_npu.py " +
+      "(fast --only OR full --opt-compass --calibrate-floor + optional multiseed), computes exact score gradients & Pareto verdict.",
     parameters: Type.Object({
       mode: Type.Union([Type.Literal("fast"), Type.Literal("compass")], {
         description: "'fast' for niche subset (--only), 'compass' for full 50-case --opt-compass --calibrate-floor",
@@ -449,7 +561,6 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
       const host = params.remote_host || DEFAULT_REMOTE_HOST;
       const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
 
-      // Stage 0: Whitelist + Static AST Audit
       const modified = getModifiedGitFiles(cwd);
       const illegal = modified.filter((rel) => !WHITELIST_7_SUFFIXES.some((sfx) => rel.replace(/\\/g, "/").endsWith(sfx)));
       if (illegal.length > 0) {
@@ -466,7 +577,6 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
         };
       }
 
-      // Run Python helper for rsync + remote judge + headroom + Pareto check
       const helperPy = `
 import json, os, shlex, subprocess, sys, time
 from pathlib import Path
@@ -476,20 +586,42 @@ from ascend_rag.silicon_engines import rank_compass_headroom
 cwd = Path(${JSON.stringify(cwd)})
 host = ${JSON.stringify(host)}
 rdir = ${JSON.stringify(rdir)}
+local_eval = Path(${JSON.stringify(LOCAL_EVAL_MIRROR)})
 mode = ${JSON.stringify(params.mode)}
 only_cases = ${JSON.stringify(params.only_cases || "")}
 skip_build = ${params.skip_build ? "True" : "False"}
 run_ms = ${params.run_multiseed ? "True" : "False"}
 wl = ${JSON.stringify(WHITELIST_7_SUFFIXES)}
 
-for rel in wl:
-    src = cwd / rel
-    if src.is_file():
-        dst = f"{host}:{rdir.rstrip('/')}/code/{rel}"
-        r = subprocess.run(["rsync", "-az", "-e", "ssh -o BatchMode=yes", str(src), dst], text=True, capture_output=True, timeout=30)
-        if r.returncode != 0:
-            print(json.dumps({"verdict": "ERROR_RSYNC", "file": rel, "stderr": r.stderr[-400:]}))
-            sys.exit(0)
+# Auto-bootstrap nb:~/fiftyevaluation via tar-over-ssh (works even on fresh containers without rsync!)
+chk = subprocess.run(["ssh", "-o", "BatchMode=yes", host, f"test -f {rdir}/harness/judge_npu.py"], capture_output=True, timeout=20)
+bootstrapped = False
+if chk.returncode != 0:
+    if not local_eval.is_dir():
+        print(json.dumps({"verdict": "ERROR_NO_EVAL_HARNESS", "reason": f"Missing {rdir} on {host} and local {local_eval}"}))
+        sys.exit(0)
+    tar_cmd = f"tar -czf - --exclude=.git --exclude=reports --exclude=cases -C {shlex.quote(str(local_eval))} . | ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(f'mkdir -p {rdir} && tar -xzf - -C {rdir}')}"
+    rs = subprocess.run(["bash", "-lc", tar_cmd], text=True, capture_output=True, timeout=180)
+    if rs.returncode != 0:
+        print(json.dumps({"verdict": "ERROR_BOOTSTRAP_TRANSFER", "stderr": rs.stderr[-500:]}))
+        sys.exit(0)
+    bs = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", host, f"export PATH=/opt/venv/bin:/usr/local/bin:$PATH && bash {rdir}/bootstrap_nb.sh && chmod -R a-w {rdir}/harness {rdir}/data {rdir}/runner"],
+        text=True, capture_output=True, timeout=240
+    )
+    if bs.returncode != 0:
+        print(json.dumps({"verdict": "ERROR_BOOTSTRAP_SCRIPT", "stdout": bs.stdout[-800:], "stderr": bs.stderr[-600:]}))
+        sys.exit(0)
+    bootstrapped = True
+
+present_wl = [rel for rel in wl if (cwd / rel).is_file()]
+if present_wl:
+    tar_files = " ".join(shlex.quote(f) for f in present_wl)
+    sync_cmd = f"tar -czf - -C {shlex.quote(str(cwd))} {tar_files} | ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(f'mkdir -p {rdir}/code && tar -xzf - -C {rdir}/code')}"
+    r = subprocess.run(["bash", "-lc", sync_cmd], text=True, capture_output=True, timeout=45)
+    if r.returncode != 0:
+        print(json.dumps({"verdict": "ERROR_SYNC_7FILES", "stderr": r.stderr[-400:]}))
+        sys.exit(0)
 
 out_json = f"/tmp/pi_eval_{int(time.time())}.json"
 flags = ["--out-json", out_json]
@@ -506,6 +638,7 @@ if run_ms:
 
 script = f"""
 set -euo pipefail
+export PATH="/opt/venv/bin:/usr/local/bin:$PATH"
 cd {rdir}
 source env.sh
 {ms_cmd}
@@ -552,6 +685,7 @@ if sf.is_file() and mode == "compass":
 
 out = {
     "verdict": verdict,
+    "bootstrapped_remote_eval": bootstrapped,
     "mode": mode,
     "status": data.get("status"),
     "pass_count": data.get("pass_count"),
@@ -577,7 +711,7 @@ print(json.dumps(out, ensure_ascii=False, indent=2))
     },
   });
 
-  // 6. Native Atomic Tool #2: `ascend_git_verdict` (Atomic Promote / Rollback + Mandatory RAG Write-Back)
+  // 6. Native Atomic Tool #2: `ascend_git_verdict` (Atomic Promote / Rollback + Mandatory RAG Tabu Write-Back)
   pi.registerTool({
     name: "ascend_git_verdict",
     label: "Ascend Git & RAG Verdict",
@@ -639,10 +773,12 @@ if action == "promote":
     rec_status = "success"
 else:
     subprocess.run(["git", "checkout", "--", "."], cwd=str(cwd), check=False)
-    for rel in wl:
-        src = cwd / rel
-        if src.is_file():
-            subprocess.run(["rsync", "-az", "-e", "ssh -o BatchMode=yes", str(src), f"{host}:{rdir.rstrip('/')}/code/{rel}"], check=False, capture_output=True)
+    present_wl = [f for f in wl if (cwd / f).is_file()]
+    if present_wl:
+        import shlex as _shlex
+        tar_files = " ".join(_shlex.quote(f) for f in present_wl)
+        sync_cmd = f"tar -czf - -C {_shlex.quote(str(cwd))} {tar_files} | ssh -o BatchMode=yes {_shlex.quote(host)} {_shlex.quote(f'mkdir -p {rdir}/code && tar -xzf - -C {rdir}/code')}"
+        subprocess.run(["bash", "-lc", sync_cmd], check=False, capture_output=True, timeout=45)
     head = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=str(cwd), text=True).strip() if (cwd / ".git").exists() else "unknown"
     stalls = int(state.setdefault("stalls_by_niche", {}).get(niche, 0)) + 1
     state["stalls_by_niche"][niche] = stalls
@@ -678,7 +814,20 @@ print(json.dumps({
 `;
       try {
         const res = execFileSync(RAG_PYTHON, ["-c", helperPy], { encoding: "utf-8", timeout: 45000 });
-        refreshFooterStatus(ctx);
+        if (params.action === "promote") {
+          // Return to primary official DeepSeek model after a heterogeneous breakthrough win
+          const primary = ctx.modelRegistry?.find?.(FAILOVER_RING[0][0], FAILOVER_RING[0][1]);
+          if (primary && ctx.model?.id !== FAILOVER_RING[0][1]) {
+            await pi.setModel(primary);
+            try {
+              pi.setThinkingLevel("max");
+            } catch {
+              // ignore
+            }
+          }
+          heterogeneousSwitchDone = false;
+        }
+        refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt);
         return { content: [{ type: "text", text: res.trim() }], details: {} };
       } catch (err: any) {
         return {
@@ -689,15 +838,117 @@ print(json.dumps({
     },
   });
 
-  // 7. Interactive Slash Commands for daily `wsl -> pi` workflow
+  // 7. Native Atomic Tool #3: `ascend_nb_sweep` (Remote Batch Constant/Tiling Sweeper on nb)
+  pi.registerTool({
+    name: "ascend_nb_sweep",
+    label: "Ascend 910B4 Parameter Sweeper",
+    description:
+      "Batch-sweep discrete parameter/constant candidates in ONE whitelisted file on nb (testing only target `only_cases`) " +
+      "without permanently mutating local git, returning a sorted empirical latency table.",
+    parameters: Type.Object({
+      target_file: Type.String({ description: "Relative path inside the 7-file whitelist (e.g. op_host/confusion_transpose_d_tiling.cpp)" }),
+      only_cases: Type.String({ description: "Comma-separated target case IDs (e.g. '31,32,33')" }),
+      variants: Type.Array(
+        Type.Object({
+          label: Type.String(),
+          find: Type.String({ description: "Exact substring to replace in target_file" }),
+          replace: Type.String({ description: "Replacement substring for this variant" }),
+        }),
+        { description: "Up to 8 candidate parameter mutations to sweep" }
+      ),
+      remote_eval_dir: Type.Optional(Type.String()),
+      remote_host: Type.Optional(Type.String()),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const cwd = ctx.cwd || process.cwd();
+      const rel = params.target_file.replace(/\\/g, "/");
+      if (!WHITELIST_7_SUFFIXES.some((sfx) => rel.endsWith(sfx))) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: `target_file '${rel}' is not in the 7-file whitelist.` }) }],
+          details: {},
+        };
+      }
+      const absTarget = path.resolve(cwd, rel);
+      if (!fs.existsSync(absTarget)) {
+        return { content: [{ type: "text", text: JSON.stringify({ error: `File not found: ${absTarget}` }) }], details: {} };
+      }
+
+      const host = params.remote_host || DEFAULT_REMOTE_HOST;
+      const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
+      const origContent = fs.readFileSync(absTarget, "utf-8");
+      const results: any[] = [];
+
+      try {
+        for (const v of params.variants.slice(0, 8)) {
+          if (!origContent.includes(v.find)) {
+            results.push({ label: v.label, status: "SKIP_NOT_FOUND" });
+            continue;
+          }
+          const mutated = origContent.replace(v.find, v.replace);
+          const tmpFile = path.join("/tmp", `pi_sweep_${Date.now()}_${path.basename(rel)}`);
+          fs.writeFileSync(tmpFile, mutated, "utf-8");
+          try {
+            execFileSync("rsync", ["-az", "-e", "ssh -o BatchMode=yes", tmpFile, `${host}:${rdir.replace(/\/$/, "")}/code/${rel}`], {
+              timeout: 30000,
+            });
+            const outJson = `/tmp/pi_sw_${Date.now()}.json`;
+            const script = `set -euo pipefail\nexport PATH="/opt/venv/bin:/usr/local/bin:$PATH"\ncd ${rdir}\nsource env.sh\npython3 harness/judge_npu.py --build --only ${params.only_cases} --out-json ${outJson}\necho ===J===\ncat ${outJson}\nrm -f ${outJson}\n`;
+            const p = execFileSync("ssh", ["-o", "BatchMode=yes", host, "bash -s"], {
+              input: script,
+              encoding: "utf-8",
+              timeout: 240000,
+            });
+            const raw = p.split("===J===")[1]?.trim() || "{}";
+            const d = JSON.parse(raw);
+            const perCase: Record<string, number> = {};
+            let sumUs = 0;
+            for (const r of d.result_list || []) {
+              if (r.time != null) {
+                perCase[String(r.testcase_id)] = Number(r.time);
+                sumUs += Number(r.time);
+              }
+            }
+            results.push({
+              label: v.label,
+              status: d.status,
+              sum_us: Number(sumUs.toFixed(4)),
+              per_case_us: perCase,
+            });
+          } catch (e: any) {
+            results.push({ label: v.label, status: "ERROR", error: String(e?.message || e).slice(0, 200) });
+          } finally {
+            try {
+              fs.unlinkSync(tmpFile);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } finally {
+        // Always restore original file on nb
+        try {
+          execFileSync("rsync", ["-az", "-e", "ssh -o BatchMode=yes", absTarget, `${host}:${rdir.replace(/\/$/, "")}/code/${rel}`], {
+            timeout: 30000,
+          });
+        } catch {
+          // ignore
+        }
+      }
+
+      results.sort((a, b) => (a.status === "Pass" ? 0 : 1) - (b.status === "Pass" ? 0 : 1) || (a.sum_us ?? 1e9) - (b.sum_us ?? 1e9));
+      return { content: [{ type: "text", text: JSON.stringify({ target_file: rel, only_cases: params.only_cases, ranked_variants: results }, null, 2) }], details: {} };
+    },
+  });
+
+  // 8. Interactive Slash Commands
   pi.registerCommand("sprint-status", {
     description: "Show Ascend 910B4 sprint champion, Top-5 score-gradient targets, stalls, and active model",
     handler: async (_args, ctx) => {
-      refreshFooterStatus(ctx);
+      refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt);
       const sf = path.join(ctx.cwd || process.cwd(), ".opt_sprint_state.json");
       if (!fs.existsSync(sf)) {
         ctx.ui?.notify?.(
-          `Model: ${ctx.model?.provider}/${ctx.model?.id} (thinking=${ctx.thinkingLevel}) | No .opt_sprint_state.json yet — run /sprint-go or ascend_nb_eval(mode='compass').`,
+          `Model: ${ctx.model?.provider}/${ctx.model?.id} (thinking=${ctx.thinkingLevel}) | Ready. Type "将confusiontransposeD优化到极限" or /sprint-go.`,
           "info"
         );
         return;
@@ -705,7 +956,7 @@ print(json.dumps({
       const st = JSON.parse(fs.readFileSync(sf, "utf-8"));
       const top = ((st.headroom || {}).top_targets || []).slice(0, 5);
       const lines = [
-        `Model: ${ctx.model?.id} (${ctx.thinkingLevel}) | Op: ${st.operator} | Champ: ${st.champion_commit} | Score: ${st.champion?.score} | Prom: ${st.promotions}`,
+        `Model: ${ctx.model?.provider}/${ctx.model?.id} (${ctx.thinkingLevel}) | Champ: ${st.champion_commit} | Score: ${st.champion?.score} | Prom: ${st.promotions}`,
         `Recoverable: ${st.headroom?.total_recoverable_pts} pts | Stalls: ${JSON.stringify(st.stalls_by_niche || {})}`,
         ...top.map(
           (t: any) =>
@@ -717,10 +968,11 @@ print(json.dumps({
   });
 
   pi.registerCommand("sprint-failover", {
-    description: "Rotate to the next healthy work2api model in the failover ring (keeping thinking=max)",
+    description: "Rotate to the next model in the DeepSeek/work2api ring (keeping thinking=max)",
     handler: async (_args, ctx) => {
+      const curProv = ctx.model?.provider || "";
       const curId = ctx.model?.id || "";
-      const curIdx = FAILOVER_RING.findIndex(([, mid]) => mid === curId);
+      const curIdx = FAILOVER_RING.findIndex(([p, mid]) => p === curProv && mid === curId);
       for (let step = 1; step <= FAILOVER_RING.length; step++) {
         const [prov, mid] = FAILOVER_RING[(curIdx + step + FAILOVER_RING.length) % FAILOVER_RING.length];
         const nextModel = ctx.modelRegistry?.find?.(prov, mid);
@@ -730,27 +982,20 @@ print(json.dumps({
           } catch {
             // ignore
           }
-          refreshFooterStatus(ctx);
+          refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt);
           ctx.ui?.notify?.(`Switched model -> ${prov}/${mid} (thinking=max)`, "info");
           return;
         }
       }
-      ctx.ui?.notify?.("No alternate work2api model available in models.json.", "error");
+      ctx.ui?.notify?.("No alternate model available in models.json.", "error");
     },
   });
 
   pi.registerCommand("sprint-go", {
-    description: "Start autonomous 50-case Ascend 910B4 closed-loop optimization sprint in current repo",
-    handler: async (args, ctx) => {
-      const extra = args?.trim() ? `\nExtra user constraints: ${args.trim()}` : "";
-      pi.sendUserMessage(
-        "启动 Ascend 910B4 50 点极限冲刺闭环（严格遵循 ascend-50case-sprint 技能）：\n" +
-          "1) 若尚无 .opt_sprint_state.json，先调用 `ascend_nb_eval(mode='compass')` 测基线并调用 `ascend_git_verdict(action='promote', ...)` 锁定基线冠军，再调用 `inspect_kernel_isa` 做 Phase 0 硅片解剖；\n" +
-          "2) 每轮针对 `top_5_targets` 里边际得分梯度最高的 Niche，先查 `build_optimization_brief`（Tabu List）与 `lookup_cann_header`，必要时调 `solve_ub_schedule`，在 7 个白名单文件内只实施 1 个正交原子改动；\n" +
-          "3) 先用 `ascend_nb_eval(mode='fast', only_cases=...)` 快筛，有收益再跑 `ascend_nb_eval(mode='compass')` 全量三通路帕累托验收；\n" +
-          "4) 每轮必须调用 `ascend_git_verdict(action='promote'|'rollback', ...)` 完成 git 晋升/回滚与 RAG 写回；单 Niche 连续 3 轮无进展自动切入反先验突破模式。" +
-          extra
-      );
+    description: "Start autonomous 20-round Ascend 910B4 closed-loop optimization sprint in current repo",
+    handler: async (args) => {
+      const extra = args?.trim() ? `\n额外约束: ${args.trim()}` : "";
+      pi.sendUserMessage("将当前算子 50 个测点优化到 910B4 物理极限（严格遵守 7 文件白名单与帕累托门禁，自动多轮迭代直到收敛）。" + extra);
     },
   });
 }

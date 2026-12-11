@@ -117,6 +117,7 @@ def _remote_judge(
 
     script = f"""
 set -euo pipefail
+export PATH="/opt/venv/bin:/usr/local/bin:$PATH"
 cd {rdir}
 source env.sh
 {ms_cmd}
