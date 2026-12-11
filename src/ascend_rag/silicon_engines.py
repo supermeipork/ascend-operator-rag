@@ -31,9 +31,11 @@ HBM_PEAK_COLD_L2_GBPS = 1088.0
 # ---------------------------------------------------------------------------
 
 FUNC_HEADER_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:\s*$")
-INSN_LINE_RE = re.compile(r"^\s*([0-9a-fA-F]+):\s+(?:[0-9a-fA-F]{2}\s+)+\s*([A-Za-z_][A-Za-z0-9_.\-]*)\s*(.*)$")
-SP_SUB_RE = re.compile(r"\b(?:SUB|ADD)\b.*\bSP\b.*#(-?(?:0x[0-9a-fA-F]+|\d+))", re.IGNORECASE)
-SPILL_RE = re.compile(r"\b(?:ST|LD|STR|LDR|MOV_OUT_TO_UB|ST\.|LD\.)\b.*(?:\[SP|\bSP\b)", re.IGNORECASE)
+INSN_LINE_RE = re.compile(
+    r"^\s*([0-9a-fA-F]+):\s+(?:[0-9a-fA-F]{8}\b|(?:[0-9a-fA-F]{2}\s+)+)\s*([A-Za-z_][A-Za-z0-9_.\-]*)\s*(.*)$"
+)
+SP_SUB_RE = re.compile(r"\b(?:SUB|ADD)(?:\.[su]\d+)?\b.*\b(?:SP|X29|X30)\b.*#(-?(?:0x[0-9a-fA-F]+|\d+))", re.IGNORECASE)
+SPILL_RE = re.compile(r"\b(?:ST|LD|STP|LDP|STR|LDR)(?:\.[a-z0-9]+)?\b.*\[(?:SP|X29|X30)\b", re.IGNORECASE)
 
 
 def _parse_int_imm(tok: str) -> int:
@@ -109,11 +111,11 @@ def parse_disassembly_metrics(disasm_text: str) -> dict[str, Any]:
         op_u = op.upper()
         full_u = f"{op_u} {rest.upper()}"
 
-        if "SET_VECTOR_MASK" in op_u or "MOV_MASK" in op_u:
+        if "SET_VECTOR_MASK" in op_u or "MOVEMASK" in op_u or "MOV_MASK" in op_u:
             rec["set_vector_mask_ops"] += 1
-        elif "SET_FLAG" in op_u:
+        elif op_u.startswith("SET_FLAG") or "SET_FLAG" in op_u:
             rec["set_flag_ops"] += 1
-        elif "WAIT_FLAG" in op_u:
+        elif op_u.startswith("WAIT_FLAG") or "WAIT_FLAG" in op_u:
             rec["wait_flag_ops"] += 1
         elif "PIPE_BARRIER" in op_u or "BARRIER" in op_u:
             if "ALL" in full_u:
@@ -121,9 +123,9 @@ def parse_disassembly_metrics(disasm_text: str) -> dict[str, Any]:
             else:
                 rec["pipe_barrier_other_ops"] += 1
 
-        if any(k in op_u for k in ("COPY_GM_TO_UB", "COPY_UB_TO_GM", "COPY_GM_TO_CB", "MOV_OUT", "DMA", "MTE", "LOAD_GM", "STORE_GM")):
+        if any(k in op_u for k in ("MOV_OUT_TO_UB", "MOV_UB_TO_OUT", "COPY_GM_TO_UB", "COPY_UB_TO_GM", "COPY_GM_TO_CB", "DMA", "MTE", "LOAD_GM", "STORE_GM")):
             rec["mte_ops"] += 1
-        elif op_u.startswith(("V", "TRANS", "GATHER", "REDUCE", "CAST")) and not op_u.startswith(("WAIT",)):
+        elif op_u.startswith(("VNCHW", "V", "TRANS", "GATHER", "REDUCE", "CAST")) and not op_u.startswith(("WAIT",)):
             rec["vector_ops"] += 1
         else:
             rec["scalar_ops"] += 1
@@ -169,19 +171,29 @@ def parse_disassembly_metrics(disasm_text: str) -> dict[str, Any]:
 
 
 def _run_disasm_command(target_path: str, remote_host: str | None) -> tuple[str, dict[str, int], str]:
-    """Run msobjdump (or llvm-objdump/objdump) on local or remote target .o/dir."""
-    qpath = shlex.quote(target_path)
+    """Run llvm-objdump -d (real elf64-hiipu DaVinci C220 disassembler) on unique .o binaries."""
+    # Preserve leading ~ for remote home expansion while quoting the remainder
+    if target_path.startswith("~/"):
+        qpath = '"$HOME/' + target_path[2:].replace('"', '\\"') + '"'
+    else:
+        qpath = shlex.quote(target_path)
     remote_script = f"""
 set -e
-if [ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]; then
-  source /usr/local/Ascend/ascend-toolkit/set_env.sh >/dev/null 2>&1 || true
-fi
+export PATH="/opt/venv/bin:/usr/local/bin:$PATH"
+for envf in /usr/local/Ascend/cann-9.2.1/set_env.sh /usr/local/Ascend/ascend-toolkit/set_env.sh; do
+  if [ -f "$envf" ]; then source "$envf" >/dev/null 2>&1 || true; break; fi
+done
 TARGET={qpath}
 FILES=""
 if [ -f "$TARGET" ]; then
   FILES="$TARGET"
 elif [ -d "$TARGET" ]; then
-  FILES=$(find "$TARGET" -maxdepth 6 -type f \\( -name "*aicore*.o" -o -name "*aiv*.o" -o -name "*.o" \\) ! -path "*/CMakeFiles/*" 2>/dev/null | sort | head -n 12)
+  # Deduplicate identical fatbin .o copies (different hash prefixes, identical byte size) so all schModes fit cleanly
+  FILES=$(find "$TARGET" -maxdepth 8 -type f -name "*.o" ! -path "*/CMakeFiles/*" 2>/dev/null | sort | while read -r f; do
+    sz=$(stat -c '%s' "$f" 2>/dev/null || wc -c < "$f")
+    base=$(basename "$f" | sed -E 's/_[0-9a-f]{16,}\.o$/.o/')
+    echo "$base:$sz $f"
+  done | awk '!seen[$1]++ {{print $2}}' | head -n 6)
 fi
 if [ -z "$FILES" ]; then
   echo "ERR_NO_OBJ: $TARGET" >&2
@@ -193,19 +205,15 @@ for f in $FILES; do
 done
 echo "===DISASM==="
 DUMP_BIN=""
-for b in msobjdump llvm-objdump objdump; do
-  if command -v "$b" >/dev/null 2>&1; then DUMP_BIN="$b"; break; fi
+for b in llvm-objdump /usr/local/Ascend/cann-9.2.1/bin/llvm-objdump objdump; do
+  if command -v "$b" >/dev/null 2>&1 || [ -x "$b" ]; then DUMP_BIN="$b"; break; fi
 done
 if [ -z "$DUMP_BIN" ]; then
   echo "ERR_NO_DUMPER" >&2
   exit 3
 fi
 for f in $FILES; do
-  if [ "$DUMP_BIN" = "msobjdump" ]; then
-    msobjdump -d "$f" 2>/dev/null || msobjdump --disassemble "$f" 2>/dev/null || true
-  else
-    "$DUMP_BIN" -d "$f" 2>/dev/null || true
-  fi
+  "$DUMP_BIN" -d "$f" 2>/dev/null || true
 done
 """
     if remote_host:
@@ -372,7 +380,7 @@ def rank_compass_headroom(
         if isinstance(tb_raw, list) and len(tb_raw) >= 50:
             tbest_override = [float(x) for x in tb_raw]
 
-    records = data.get("result_list") or data.get("records") or []
+    records = data.get("result") or data.get("result_list") or data.get("records") or []
     opt_compass = data.get("opt_compass") or {}
     cold_probe = opt_compass.get("cold_icache_probe") or {}
     hbm_probe = opt_compass.get("cold_l2_hbm_probe") or {}
@@ -386,7 +394,11 @@ def rank_compass_headroom(
     )
 
     for idx, r in enumerate(records):
-        cid = int(r.get("testcase_id", idx))
+        raw_cid = r.get("case")
+        if raw_cid is None:
+            tid = r.get("testcase_id")
+            raw_cid = tid if isinstance(tid, int) or (isinstance(tid, str) and tid.isdigit()) else idx
+        cid = int(raw_cid)
         t_us = r.get("time")
         if t_us is None:
             t_us = r.get("raw_time_us")
@@ -482,8 +494,8 @@ def rank_compass_headroom(
         "overall_status": data.get("status", "Unknown"),
         "pass_count": data.get("pass_count", sum(1 for a in analyzed if a["status"] == "Pass")),
         "total_cases": n_cases,
-        "computed_total_score": round(total_score, 3),
-        "reported_score": data.get("score"),
+        "computed_total_score": round(total_score, 4),
+        "reported_score": data.get("estimated_total_score") if data.get("estimated_total_score") is not None else data.get("score"),
         "total_recoverable_pts": round(total_recoverable, 3),
         "saturated_cases_count": len(saturated_ids),
         "saturated_case_ids": saturated_ids,

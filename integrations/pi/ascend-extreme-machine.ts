@@ -138,7 +138,7 @@ const AUTONOMOUS_SPRINT_PROTOCOL = [
   "Execute this EXACT closed loop WITHOUT asking permission between rounds:",
   "1. PHASE 0 (Baseline + ISA Autopsy):",
   '   - If `.opt_sprint_state.json` does not exist yet: call `ascend_nb_eval(mode="compass")` (auto-bootstraps `nb:~/fiftyevaluation` if missing!) and immediately call `ascend_git_verdict(action="promote", niche="baseline", hypothesis="anchor baseline")` to lock the baseline champion.',
-  '   - Call `inspect_kernel_isa(target_path="nb:~/fiftyevaluation/code/build_out")` to inspect `.text` size, 16KiB ICache occupancy, stack frame bytes, and spills per `schMode`.',
+  '   - Call `inspect_kernel_isa(target_path="nb:~/fiftyevaluation/code/build/op_kernel/ascendc_kernels/binary/ascend910b")` to inspect `.text` size, 16KiB ICache occupancy, stack frame bytes, and spills per `schMode`.',
   "2. TARGET SELECTION (Marginal Score Gradient):",
   "   - Always attack the #1 target from `top_5_targets` (highest `recoverable_total_pts` & `pts_per_us_saved`). NEVER waste rounds on `saturated_count` cases (`>97.5 pts`).",
   "   - Remember 45/50 cases are micro (`<=32KB`, `tbest~3.28us` = 5,412 cycles: `.text`, 0 stack, 0 TPipe, `blk=1` rule everything); cases 29/30 are `64KB`; cases 31/32/33 are `2-4MiB` (Cold-L2 HBM 1,088 GB/s + 512B Bank `+256B` + 40-AIV balance).",
@@ -606,7 +606,7 @@ if chk.returncode != 0:
         print(json.dumps({"verdict": "ERROR_BOOTSTRAP_TRANSFER", "stderr": rs.stderr[-500:]}))
         sys.exit(0)
     bs = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", host, f"export PATH=/opt/venv/bin:/usr/local/bin:$PATH && bash {rdir}/bootstrap_nb.sh && chmod -R a-w {rdir}/harness {rdir}/data {rdir}/runner"],
+        ["ssh", "-o", "BatchMode=yes", host, f"export PATH=/opt/venv/bin:/usr/local/bin:$PATH && bash {rdir}/bootstrap_nb.sh && chmod -R a-w {rdir}/harness {rdir}/data && chmod a-w {rdir}/runner/CMakeLists.txt {rdir}/runner/npu_runner.cpp"],
         text=True, capture_output=True, timeout=240
     )
     if bs.returncode != 0:
@@ -642,7 +642,9 @@ export PATH="/opt/venv/bin:/usr/local/bin:$PATH"
 cd {rdir}
 source env.sh
 {ms_cmd}
-python3 harness/judge_npu.py {' '.join(shlex.quote(x) for x in flags)}
+TBEST_ARG=""
+if [ -f data/tbest_roofline.json ]; then TBEST_ARG="--tbest data/tbest_roofline.json"; fi
+python3 harness/judge_npu.py $TBEST_ARG {' '.join(shlex.quote(x) for x in flags)}
 echo "===JSON_BEGIN==="
 cat {shlex.quote(out_json)}
 echo ""
@@ -669,7 +671,9 @@ if sf.is_file() and mode == "compass":
         verdict = "REJECT_FAIL"
         pareto_note = f"status={data.get('status')}"
     elif champ.get("score") is not None:
-        gain = float(data.get("score", 0)) - float(champ.get("score", 0))
+        c_sc = float(data.get("estimated_total_score") if data.get("estimated_total_score") is not None else data.get("score", 0))
+        b_sc = float(champ.get("estimated_total_score") if champ.get("estimated_total_score") is not None else champ.get("score", 0))
+        gain = c_sc - b_sc
         c_cold = (data.get("opt_compass") or {}).get("cold_icache_probe") or {}
         b_cold = (champ.get("opt_compass") or {}).get("cold_icache_probe") or {}
         worst_b = max((float(c_cold[k].get("cold_icache_us",0)) - float(b_cold[k].get("cold_icache_us",0)) for k in c_cold if k in b_cold), default=0.0)
@@ -678,10 +682,10 @@ if sf.is_file() and mode == "compass":
         worst_c = max((float(b_hbm[k].get("roofline_pct",0)) - float(c_hbm[k].get("roofline_pct",0)) for k in c_hbm if k in b_hbm), default=0.0)
         if gain >= 0.05 and worst_b <= 0.08 and worst_c <= 1.5:
             verdict = "PROMOTE_READY"
-            pareto_note = f"score {champ['score']:.2f} -> {data['score']:.2f} ({gain:+.3f}), passB_delta={worst_b:+.3f}us, passC_drop={worst_c:+.2f}%"
+            pareto_note = f"score {b_sc:.4f} -> {c_sc:.4f} ({gain:+.4f}), passB_delta={worst_b:+.3f}us, passC_drop={worst_c:+.2f}%"
         else:
             verdict = "REJECT_PARETO"
-            pareto_note = f"gain={gain:+.3f} (need >=+0.05), passB_delta={worst_b:+.3f}us (<=+0.08), passC_drop={worst_c:+.2f}% (<=1.5%)"
+            pareto_note = f"gain={gain:+.4f} (need >=+0.05), passB_delta={worst_b:+.3f}us (<=+0.08), passC_drop={worst_c:+.2f}% (<=1.5%)"
 
 out = {
     "verdict": verdict,
@@ -902,11 +906,14 @@ print(json.dumps({
             const d = JSON.parse(raw);
             const perCase: Record<string, number> = {};
             let sumUs = 0;
-            for (const r of d.result_list || []) {
+            let rIdx = 0;
+            for (const r of d.result || d.result_list || []) {
               if (r.time != null) {
-                perCase[String(r.testcase_id)] = Number(r.time);
+                const cidKey = r.case != null ? String(r.case) : (/^\d+$/.test(String(r.testcase_id ?? "")) ? String(r.testcase_id) : String(rIdx));
+                perCase[cidKey] = Number(r.time);
                 sumUs += Number(r.time);
               }
+              rIdx += 1;
             }
             results.push({
               label: v.label,

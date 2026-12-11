@@ -121,7 +121,9 @@ export PATH="/opt/venv/bin:/usr/local/bin:$PATH"
 cd {rdir}
 source env.sh
 {ms_cmd}
-python3 harness/judge_npu.py {' '.join(shlex.quote(x) for x in flags)}
+TBEST_ARG=""
+if [ -f data/tbest_roofline.json ]; then TBEST_ARG="--tbest data/tbest_roofline.json"; fi
+python3 harness/judge_npu.py $TBEST_ARG {' '.join(shlex.quote(x) for x in flags)}
 echo "===JSON_BEGIN==="
 cat {shlex.quote(out_json)}
 echo ""
@@ -354,14 +356,20 @@ def main() -> None:
                         failure_reason = f"Stage 1/2 build or fast-subset failed: {log2[-500:]}"
                     else:
                         # Compare fast subset mean time against champion on same cases
+                        def _cid(rec: dict[str, Any], idx: int) -> int:
+                            if rec.get("case") is not None:
+                                return int(rec["case"])
+                            tid = rec.get("testcase_id")
+                            return int(tid) if isinstance(tid, int) or (isinstance(tid, str) and tid.isdigit()) else idx
+
                         champ_map = {
-                            int(x["testcase_id"]): float(x["time"])
-                            for x in (state["champion"].get("result_list") or [])
+                            _cid(x, i): float(x["time"])
+                            for i, x in enumerate(state["champion"].get("result") or state["champion"].get("result_list") or [])
                             if x.get("time")
                         }
                         fast_map = {
-                            int(x["testcase_id"]): float(x["time"])
-                            for x in (fast_json.get("result_list") or [])
+                            _cid(x, i): float(x["time"])
+                            for i, x in enumerate(fast_json.get("result") or fast_json.get("result_list") or [])
                             if x.get("time")
                         }
                         common = [c for c in niche_cases if c in champ_map and c in fast_map]
