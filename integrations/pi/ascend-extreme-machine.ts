@@ -71,6 +71,7 @@ const WHITELIST_7_SUFFIXES = [
 const BUILD_CMD_RE = /\b(bisheng|ccec|cmake|build\.sh|msopgen|bash\s+build|make\b|ninja\b|judge_npu\.py[^\n]*--build)\b/i;
 const HARNESS_MUTATE_RE =
   /(?:sed\s+-i|perl\s+-i|>\s*|tee\s+|rm\s+|mv\s+|cp\s+\S+\s+)[^\n]*(?:fiftyevaluation\/)?(?:harness\/|runner\/|data\/cases50|data\/tbest_roofline|env\.sh)/i;
+const WSL_ROOT_FIND_RE = /\bfind\s+\/\s+/;
 const SRC_PATH_RE = /[^\s"';&|()<>]+\.(?:cpp|h|hpp)\b/gi;
 const TRANSIENT_POOL_ERR_RE = /(503|429|quota_exhausted|account_unavailable|rate.?limit|overloaded|capacity|timeout)/i;
 const EXTREME_INTENT_RE = /(优化到极限|压榨到极限|极限优化|极限性能|50\s*个?点|extreme.*opt|sprint|push.*limit|roofline)/i;
@@ -361,6 +362,14 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
 
     if (isToolCallEventType("bash", event)) {
       const cmd = String(event.input.command || "");
+      if (WSL_ROOT_FIND_RE.test(cmd)) {
+        return {
+          block: true,
+          reason:
+            "WSL ROOT-FIND GUARD: `find / ...` crawls Windows `/mnt/c` and hangs for 10+ minutes. " +
+            "Use `lookup_cann_header` (Tier-5 CANN 9.2.1 headers) or `ssh nb \"find /usr/local/Ascend ...\"` instead.",
+        };
+      }
       if (HARNESS_MUTATE_RE.test(cmd)) {
         return {
           block: true,
@@ -766,9 +775,9 @@ if action == "promote":
         print(json.dumps({"ok": False, "error": "No .opt_last_eval.json found. Run ascend_nb_eval(mode='compass') first."}))
         sys.exit(0)
     changed = [f for f in wl if (cwd / f).is_file()]
-    subprocess.run(["git", "add"] + changed, cwd=str(cwd), check=False)
+    subprocess.run(["git", "add"] + changed, cwd=str(cwd), check=False, capture_output=True)
     msg = f"opt({niche}): score={last_eval.get('score')} | {hyp[:72]}"
-    subprocess.run(["git", "commit", "-m", msg], cwd=str(cwd), check=False)
+    subprocess.run(["git", "commit", "-m", msg], cwd=str(cwd), check=False, capture_output=True)
     head = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=str(cwd), text=True).strip()
     state["operator"] = op
     state["champion_commit"] = head
@@ -884,6 +893,17 @@ print(json.dumps({
       const origContent = fs.readFileSync(absTarget, "utf-8");
       const results: any[] = [];
 
+      // nb containers ship without rsync — push single files via `ssh cat > path` (expanding leading ~/).
+      const pushFile = (localFile: string, remotePath: string) => {
+        const remoteExpr = remotePath.startsWith("~/")
+          ? `"$HOME/${remotePath.slice(2).replace(/"/g, '\\"')}"`
+          : `'${remotePath.replace(/'/g, "'\\''")}'`;
+        execFileSync("ssh", ["-o", "BatchMode=yes", host, `cat > ${remoteExpr}`], {
+          input: fs.readFileSync(localFile),
+          timeout: 30000,
+        });
+      };
+
       try {
         for (const v of params.variants.slice(0, 8)) {
           if (!origContent.includes(v.find)) {
@@ -894,9 +914,7 @@ print(json.dumps({
           const tmpFile = path.join("/tmp", `pi_sweep_${Date.now()}_${path.basename(rel)}`);
           fs.writeFileSync(tmpFile, mutated, "utf-8");
           try {
-            execFileSync("rsync", ["-az", "-e", "ssh -o BatchMode=yes", tmpFile, `${host}:${rdir.replace(/\/$/, "")}/code/${rel}`], {
-              timeout: 30000,
-            });
+            pushFile(tmpFile, `${rdir.replace(/\/$/, "")}/code/${rel}`);
             const outJson = `/tmp/pi_sw_${Date.now()}.json`;
             const script = `set -euo pipefail\nexport PATH="/opt/venv/bin:/usr/local/bin:$PATH"\ncd ${rdir}\nsource env.sh\npython3 harness/judge_npu.py --build --only ${params.only_cases} --out-json ${outJson}\necho ===J===\ncat ${outJson}\nrm -f ${outJson}\n`;
             const p = execFileSync("ssh", ["-o", "BatchMode=yes", host, "bash -s"], {
@@ -936,9 +954,7 @@ print(json.dumps({
       } finally {
         // Always restore original file on nb
         try {
-          execFileSync("rsync", ["-az", "-e", "ssh -o BatchMode=yes", absTarget, `${host}:${rdir.replace(/\/$/, "")}/code/${rel}`], {
-            timeout: 30000,
-          });
+          pushFile(absTarget, `${rdir.replace(/\/$/, "")}/code/${rel}`);
         } catch {
           // ignore
         }

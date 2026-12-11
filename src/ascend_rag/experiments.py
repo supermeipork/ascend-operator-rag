@@ -16,7 +16,7 @@ def record_experiment(
     *,
     operator: str,
     hypothesis: str,
-    modification: str,
+    modification: str = "",
     status: str = "recorded",
     experiment_id: str | None = None,
     git_commit: str = "",
