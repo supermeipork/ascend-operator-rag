@@ -401,6 +401,68 @@ MCP_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "inspect_kernel_isa",
+        "description": (
+            "v4.0 SILICON ISA MICROSCOPE: Disassemble compiled AscendC .o/build artifacts (locally or via passwordless `ssh nb` msobjdump) "
+            "to inspect per-kernel .text bytes, 16KiB ICache occupancy, stack frame bytes, GPR spills, SET_VECTOR_MASK churn, "
+            "SET_FLAG/WAIT_FLAG balance, and optional diff vs baseline .o."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target_path": {"type": "string", "description": "Local path, remote path on nb, or 'nb:/abs/path' to .o or build dir"},
+                "baseline_path": {"type": "string", "description": "Optional champion .o or build dir for ISA regression diff"},
+                "remote_host": {"type": "string", "default": "nb"},
+                "disasm_text": {"type": "string", "description": "Optional raw disassembly text for offline parsing"},
+                "baseline_disasm_text": {"type": "string"},
+                "format": {"type": "string", "enum": ["md", "json"], "default": "json"},
+            },
+        },
+    },
+    {
+        "name": "rank_compass_headroom",
+        "description": (
+            "v4.0 EXACT SCORING-GRADIENT HIT-LIST: Ingest fiftyevaluation `judge_npu.py --opt-compass --calibrate-floor` JSON "
+            "(local or 'nb:/path') and compute exact platform score gradient dScore/d(-t_i), recoverable points, Pass B cold-ICache "
+            "and Pass C cold-L2 HBM bottlenecks, Niche clustering, and saturated cases NOT to waste turns on."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "compass_json_or_path": {"type": "string", "description": "Path (local or 'nb:/path') or raw JSON from judge_npu.py --opt-compass"},
+                "tbest_json_or_path": {"type": "string", "description": "Optional 50-element tbest_roofline.json override"},
+                "remote_host": {"type": "string", "default": "nb"},
+                "top_k": {"type": "integer", "default": 12},
+                "format": {"type": "string", "enum": ["md", "json"], "default": "json"},
+            },
+            "required": ["compass_json_or_path"],
+        },
+    },
+    {
+        "name": "solve_ub_schedule",
+        "description": (
+            "v4.0 NEURO-SYMBOLIC DETERMINISTIC SOLVER: Exact 192KB UB 2D lifetime-interval packing + 512B Bank-Group (+256B) "
+            "conflict-free congruence + hardware EVENT_ID (0..7) allocator for Ascend 910B4. Outputs verified AscendC constexpr UB offsets."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "buffers": {
+                    "type": "array",
+                    "description": "List of {name, size_bytes, slots?, live_start?, live_end?, conflict_with?, pipe_producer?, pipe_consumer?}",
+                    "items": {"type": "object"},
+                },
+                "ub_limit_bytes": {"type": "integer", "default": 196608},
+                "bank_group_cycle": {"type": "integer", "default": 512},
+                "bank_safe_offset": {"type": "integer", "default": 256},
+                "align_bytes": {"type": "integer", "default": 32},
+                "max_event_ids": {"type": "integer", "default": 8},
+                "format": {"type": "string", "enum": ["md", "json"], "default": "json"},
+            },
+            "required": ["buffers"],
+        },
+    },
 ]
 
 
@@ -445,6 +507,12 @@ def call_tool(svc: AscendRAGService, name: str, args: dict[str, Any]) -> str:
         data = svc.index_repo(**args)
     elif name == "discover_sources":
         data = svc.discover_sources(**args)
+    elif name == "inspect_kernel_isa":
+        data = svc.inspect_kernel_isa(**args)
+    elif name == "rank_compass_headroom":
+        data = svc.rank_compass_headroom(**args)
+    elif name == "solve_ub_schedule":
+        data = svc.solve_ub_schedule(**args)
     else:
         return json.dumps({"error": f"Unknown tool: {name}"}, ensure_ascii=False)
 
@@ -453,11 +521,14 @@ def call_tool(svc: AscendRAGService, name: str, args: dict[str, Any]) -> str:
     return format_as_markdown(data)
 
 
-# First-Principles Minimal-Noise Tool Profile (7 surgical tools for optimal Gemini / Flash tool-selection accuracy)
+# First-Principles Minimal-Noise Tool Profile (10 surgical v4.0 tools for optimal Flash/Gemini/Claude accuracy)
 EXTREME_TOOL_NAMES = {
     "build_optimization_brief",
     "audit_ascendc_kernel",
     "lookup_cann_header",
+    "inspect_kernel_isa",
+    "rank_compass_headroom",
+    "solve_ub_schedule",
     "search_cann_docs",
     "read_document",
     "record_experiment",
@@ -480,7 +551,7 @@ def dispatch_jsonrpc(svc: AscendRAGService, msg: dict[str, Any], *, profile: str
         result = {
             "protocolVersion": proto,
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": f"ascend-operator-rag-{profile}", "version": "3.1.0"},
+            "serverInfo": {"name": f"ascend-operator-rag-{profile}", "version": "4.0.0"},
         }
     elif method in {"notifications/initialized", "initialized"}:
         return None

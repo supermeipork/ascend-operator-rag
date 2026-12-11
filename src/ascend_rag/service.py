@@ -16,6 +16,7 @@ from .profiler import analyze_msprof
 from .retrieval import HybridRetriever
 from .rules import infer_motif, match_causal_rules
 from .runner import run_shell_hook
+from .silicon_engines import inspect_kernel_isa, rank_compass_headroom, solve_ub_schedule
 from .zmd_client import ZMDWikiClient
 
 
@@ -505,6 +506,60 @@ class AscendRAGService:
                 "error": zmd_info.get("error"),
             },
         }
+
+    # 20. inspect_kernel_isa (v4.0 msobjdump ISA diagnostic & diff)
+    def inspect_kernel_isa(
+        self,
+        target_path: str = "",
+        *,
+        baseline_path: str | None = None,
+        remote_host: str | None = "nb",
+        disasm_text: str | None = None,
+        baseline_disasm_text: str | None = None,
+    ) -> dict[str, Any]:
+        return inspect_kernel_isa(
+            target_path,
+            baseline_path=baseline_path,
+            remote_host=remote_host,
+            disasm_text=disasm_text,
+            baseline_disasm_text=baseline_disasm_text,
+        )
+
+    # 21. rank_compass_headroom (v4.0 exact scoring-gradient & 50-case Niche Hit-List)
+    def rank_compass_headroom(
+        self,
+        compass_json_or_path: str,
+        *,
+        tbest_json_or_path: str | None = None,
+        remote_host: str | None = "nb",
+        top_k: int = 12,
+    ) -> dict[str, Any]:
+        return rank_compass_headroom(
+            compass_json_or_path,
+            tbest_json_or_path=tbest_json_or_path,
+            remote_host=remote_host,
+            top_k=top_k,
+        )
+
+    # 22. solve_ub_schedule (v4.0 deterministic 192KB UB + 512B Bank-Group + EVENT_ID solver)
+    def solve_ub_schedule(
+        self,
+        buffers: list[dict[str, Any]],
+        *,
+        ub_limit_bytes: int = 196608,
+        bank_group_cycle: int = 512,
+        bank_safe_offset: int = 256,
+        align_bytes: int = 32,
+        max_event_ids: int = 8,
+    ) -> dict[str, Any]:
+        return solve_ub_schedule(
+            buffers,
+            ub_limit_bytes=ub_limit_bytes,
+            bank_group_cycle=bank_group_cycle,
+            bank_safe_offset=bank_safe_offset,
+            align_bytes=align_bytes,
+            max_event_ids=max_event_ids,
+        )
 
 
 def format_as_markdown(data: Any, title: str = "") -> str:

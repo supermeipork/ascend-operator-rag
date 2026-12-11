@@ -1,0 +1,11 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "ascend-rag",
+  "version": "4.0.0",
+  "description": "Ascend 910B4 (CANN 9.2.1) v4.0 Neuro-Symbolic Operator Optimization Machine: 10-tool MCP (Roofline, Tier-5 Headers, UB/Bank Solver, msobjdump ISA Microscope, 50-Case Scoring Gradient), Immutable Harness & Pre-Compile Hooks, Anti-Early-Stop Guard, and Sprint Skills.",
+  "license": "MIT",
+  "author": {
+    "name": "supermeipork",
+    "email": "supermeipork@users.noreply.github.com"
+  }
+}

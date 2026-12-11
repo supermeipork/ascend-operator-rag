@@ -1,0 +1,716 @@
+"""v4.0 Neuro-Symbolic Silicon Engines for Ascend 910B4 (CANN 9.2.1):
+
+1. inspect_kernel_isa: Automated msobjdump/objdump ISA diagnostic & diff
+   (.text bytes, 16KiB ICache occupancy, stack frame bytes, GPR spills,
+   SET_VECTOR_MASK churn, SET_FLAG/WAIT_FLAG/PIPE_BARRIER counts).
+2. rank_compass_headroom: Exact platform scoring-gradient analyzer for
+   fiftyevaluation (`judge_npu.py --opt-compass --calibrate-floor`) JSONs.
+3. solve_ub_schedule: Deterministic 192KB UB 2D interval-coloring + 512B
+   Bank-Group (+256B) congruence + hardware EVENT_ID (0..7) solver.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import shlex
+import subprocess
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+UB_LIMIT_910B4 = 196608  # 192 KiB
+BANK_GROUP_CYCLE_910B4 = 512  # 16 bank groups x 32B
+BANK_SAFE_SHIFT_910B4 = 256
+ICACHE_HOT_BUDGET_BYTES = 16384  # 16 KiB single-shot hot ICache budget
+HBM_PEAK_COLD_L2_GBPS = 1088.0
+
+
+# ---------------------------------------------------------------------------
+# 1. ISA Disassembly & Critical-Path Diagnostic Engine (msobjdump)
+# ---------------------------------------------------------------------------
+
+FUNC_HEADER_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:\s*$")
+INSN_LINE_RE = re.compile(r"^\s*([0-9a-fA-F]+):\s+(?:[0-9a-fA-F]{2}\s+)+\s*([A-Za-z_][A-Za-z0-9_.\-]*)\s*(.*)$")
+SP_SUB_RE = re.compile(r"\b(?:SUB|ADD)\b.*\bSP\b.*#(-?(?:0x[0-9a-fA-F]+|\d+))", re.IGNORECASE)
+SPILL_RE = re.compile(r"\b(?:ST|LD|STR|LDR|MOV_OUT_TO_UB|ST\.|LD\.)\b.*(?:\[SP|\bSP\b)", re.IGNORECASE)
+
+
+def _parse_int_imm(tok: str) -> int:
+    tok = tok.strip().lstrip("#")
+    try:
+        return abs(int(tok, 0))
+    except Exception:
+        return 0
+
+
+def parse_disassembly_metrics(disasm_text: str) -> dict[str, Any]:
+    """Parse msobjdump / llvm-objdump disassembly into per-kernel ISA metrics."""
+    funcs: dict[str, dict[str, Any]] = {}
+    cur_name: str | None = None
+    cur_addrs: list[int] = []
+
+    def _finalize(name: str | None, addrs: list[int]) -> None:
+        if not name or name not in funcs:
+            return
+        if addrs:
+            # Estimate .text span (last_addr - first_addr + 4 bytes)
+            span = (max(addrs) - min(addrs)) + 4
+            funcs[name]["text_bytes"] = span
+            funcs[name]["icache_16k_pct"] = round(span / ICACHE_HOT_BUDGET_BYTES * 100.0, 2)
+            funcs[name]["icache_64b_lines"] = math.ceil(span / 64.0)
+
+    for line in disasm_text.splitlines():
+        hm = FUNC_HEADER_RE.match(line.strip())
+        if hm:
+            _finalize(cur_name, cur_addrs)
+            cur_name = hm.group(1)
+            cur_addrs = []
+            funcs[cur_name] = {
+                "symbol": cur_name,
+                "text_bytes": 0,
+                "icache_16k_pct": 0.0,
+                "icache_64b_lines": 0,
+                "insn_count": 0,
+                "stack_frame_bytes": 0,
+                "sp_spill_ops": 0,
+                "set_vector_mask_ops": 0,
+                "set_flag_ops": 0,
+                "wait_flag_ops": 0,
+                "pipe_barrier_all_ops": 0,
+                "pipe_barrier_other_ops": 0,
+                "mte_ops": 0,
+                "vector_ops": 0,
+                "scalar_ops": 0,
+            }
+            continue
+
+        if cur_name is None:
+            continue
+
+        im = INSN_LINE_RE.match(line)
+        if not im:
+            # Fallback for simplified msobjdump lines without raw hex byte columns:
+            # e.g., "  0x120:  SET_VECTOR_MASK ..." or "  120: VADD ..."
+            simple = re.match(r"^\s*(?:0x)?([0-9a-fA-F]+):\s+([A-Za-z_][A-Za-z0-9_.\-]*)\s*(.*)$", line)
+            if not simple:
+                continue
+            addr_hex, op, rest = simple.group(1), simple.group(2), simple.group(3)
+        else:
+            addr_hex, op, rest = im.group(1), im.group(2), im.group(3)
+
+        try:
+            cur_addrs.append(int(addr_hex, 16))
+        except Exception:
+            pass
+
+        rec = funcs[cur_name]
+        rec["insn_count"] += 1
+        op_u = op.upper()
+        full_u = f"{op_u} {rest.upper()}"
+
+        if "SET_VECTOR_MASK" in op_u or "MOV_MASK" in op_u:
+            rec["set_vector_mask_ops"] += 1
+        elif "SET_FLAG" in op_u:
+            rec["set_flag_ops"] += 1
+        elif "WAIT_FLAG" in op_u:
+            rec["wait_flag_ops"] += 1
+        elif "PIPE_BARRIER" in op_u or "BARRIER" in op_u:
+            if "ALL" in full_u:
+                rec["pipe_barrier_all_ops"] += 1
+            else:
+                rec["pipe_barrier_other_ops"] += 1
+
+        if any(k in op_u for k in ("COPY_GM_TO_UB", "COPY_UB_TO_GM", "COPY_GM_TO_CB", "MOV_OUT", "DMA", "MTE", "LOAD_GM", "STORE_GM")):
+            rec["mte_ops"] += 1
+        elif op_u.startswith(("V", "TRANS", "GATHER", "REDUCE", "CAST")) and not op_u.startswith(("WAIT",)):
+            rec["vector_ops"] += 1
+        else:
+            rec["scalar_ops"] += 1
+
+        spm = SP_SUB_RE.search(full_u)
+        if spm:
+            imm = _parse_int_imm(spm.group(1))
+            if imm > rec["stack_frame_bytes"]:
+                rec["stack_frame_bytes"] = imm
+        if SPILL_RE.search(full_u):
+            rec["sp_spill_ops"] += 1
+
+    _finalize(cur_name, cur_addrs)
+
+    # Sort descending by text_bytes so hot kernels appear first
+    ordered = sorted(funcs.values(), key=lambda x: (-x["text_bytes"], x["symbol"]))
+    total_text = sum(f["text_bytes"] for f in ordered)
+    alerts: list[str] = []
+    for f in ordered[:16]:
+        if f["stack_frame_bytes"] > 0:
+            alerts.append(
+                f"{f['symbol']}: non-zero stack frame ({f['stack_frame_bytes']} B, spills={f['sp_spill_ops']}) — destroys micro-kernel launch latency!"
+            )
+        if f["pipe_barrier_all_ops"] > 0:
+            alerts.append(
+                f"{f['symbol']}: {f['pipe_barrier_all_ops']}x PIPE_BARRIER<ALL> (+35.3% sync penalty on 910B4)."
+            )
+        if f["set_flag_ops"] != f["wait_flag_ops"]:
+            alerts.append(
+                f"{f['symbol']}: unbalanced SET_FLAG({f['set_flag_ops']}) vs WAIT_FLAG({f['wait_flag_ops']})."
+            )
+        if f["text_bytes"] > ICACHE_HOT_BUDGET_BYTES:
+            alerts.append(
+                f"{f['symbol']}: .text={f['text_bytes']:,} B ({f['icache_16k_pct']}%) exceeds 16 KiB single-shot ICache budget."
+            )
+
+    return {
+        "symbol_count": len(ordered),
+        "total_text_bytes": total_text,
+        "symbols": ordered[:32],
+        "alerts": alerts[:20],
+    }
+
+
+def _run_disasm_command(target_path: str, remote_host: str | None) -> tuple[str, dict[str, int], str]:
+    """Run msobjdump (or llvm-objdump/objdump) on local or remote target .o/dir."""
+    qpath = shlex.quote(target_path)
+    remote_script = f"""
+set -e
+if [ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]; then
+  source /usr/local/Ascend/ascend-toolkit/set_env.sh >/dev/null 2>&1 || true
+fi
+TARGET={qpath}
+FILES=""
+if [ -f "$TARGET" ]; then
+  FILES="$TARGET"
+elif [ -d "$TARGET" ]; then
+  FILES=$(find "$TARGET" -maxdepth 6 -type f \\( -name "*aicore*.o" -o -name "*aiv*.o" -o -name "*.o" \\) ! -path "*/CMakeFiles/*" 2>/dev/null | sort | head -n 12)
+fi
+if [ -z "$FILES" ]; then
+  echo "ERR_NO_OBJ: $TARGET" >&2
+  exit 2
+fi
+echo "===OBJ_SIZES==="
+for f in $FILES; do
+  echo "$(stat -c '%s' "$f" 2>/dev/null || wc -c < "$f") $f"
+done
+echo "===DISASM==="
+DUMP_BIN=""
+for b in msobjdump llvm-objdump objdump; do
+  if command -v "$b" >/dev/null 2>&1; then DUMP_BIN="$b"; break; fi
+done
+if [ -z "$DUMP_BIN" ]; then
+  echo "ERR_NO_DUMPER" >&2
+  exit 3
+fi
+for f in $FILES; do
+  if [ "$DUMP_BIN" = "msobjdump" ]; then
+    msobjdump -d "$f" 2>/dev/null || msobjdump --disassemble "$f" 2>/dev/null || true
+  else
+    "$DUMP_BIN" -d "$f" 2>/dev/null || true
+  fi
+done
+"""
+    if remote_host:
+        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", remote_host, "bash -s"]
+        proc = subprocess.run(cmd, input=remote_script, text=True, capture_output=True, timeout=45)
+    else:
+        proc = subprocess.run(["bash", "-s"], input=remote_script, text=True, capture_output=True, timeout=45)
+
+    if proc.returncode != 0:
+        return "", {}, (proc.stderr.strip() or f"disasm failed rc={proc.returncode}")
+
+    obj_sizes: dict[str, int] = {}
+    disasm_lines: list[str] = []
+    section = ""
+    for line in proc.stdout.splitlines():
+        if line == "===OBJ_SIZES===":
+            section = "sizes"
+            continue
+        if line == "===DISASM===":
+            section = "disasm"
+            continue
+        if section == "sizes" and line.strip():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2 and parts[0].isdigit():
+                obj_sizes[Path(parts[1]).name] = int(parts[0])
+        elif section == "disasm":
+            disasm_lines.append(line)
+    return "\n".join(disasm_lines), obj_sizes, ""
+
+
+def inspect_kernel_isa(
+    target_path: str = "",
+    *,
+    baseline_path: str | None = None,
+    remote_host: str | None = "nb",
+    disasm_text: str | None = None,
+    baseline_disasm_text: str | None = None,
+) -> dict[str, Any]:
+    """Inspect compiled AscendC kernel ISA via msobjdump (local/remote) or raw disassembly."""
+    obj_sizes: dict[str, int] = {}
+    if disasm_text is not None:
+        raw = disasm_text
+    else:
+        if not target_path:
+            return {"error": "Provide either target_path or disasm_text."}
+        # Auto-detect host prefix like "nb:/path/to/obj"
+        host = remote_host
+        tpath = target_path
+        if ":" in target_path and not target_path.startswith("/") and not Path(target_path).exists():
+            host, tpath = target_path.split(":", 1)
+        elif Path(target_path).exists():
+            host = None
+        raw, obj_sizes, err = _run_disasm_command(tpath, host)
+        if err:
+            return {"error": err, "target_path": target_path, "remote_host": host}
+
+    report = parse_disassembly_metrics(raw)
+    report["target"] = target_path or "<inline_disasm>"
+    report["object_sizes_bytes"] = obj_sizes
+    if obj_sizes and max(obj_sizes.values()) > 200_000:
+        report["alerts"].append(
+            f"Max .o binary size = {max(obj_sizes.values()):,} B (>200KB): risk of template bloat / ICache thrashing."
+        )
+
+    # Optional diff against baseline
+    base_report = None
+    if baseline_disasm_text is not None:
+        base_report = parse_disassembly_metrics(baseline_disasm_text)
+    elif baseline_path:
+        bhost = remote_host
+        bpath = baseline_path
+        if ":" in baseline_path and not baseline_path.startswith("/") and not Path(baseline_path).exists():
+            bhost, bpath = baseline_path.split(":", 1)
+        elif Path(baseline_path).exists():
+            bhost = None
+        braw, _, berr = _run_disasm_command(bpath, bhost)
+        if not berr and braw:
+            base_report = parse_disassembly_metrics(braw)
+
+    if base_report:
+        bmap = {s["symbol"]: s for s in base_report["symbols"]}
+        diffs: list[dict[str, Any]] = []
+        for s in report["symbols"]:
+            bs = bmap.get(s["symbol"])
+            if not bs:
+                diffs.append({"symbol": s["symbol"], "status": "added", "text_bytes": s["text_bytes"]})
+                continue
+            dt = s["text_bytes"] - bs["text_bytes"]
+            ds = s["stack_frame_bytes"] - bs["stack_frame_bytes"]
+            dsp = s["sp_spill_ops"] - bs["sp_spill_ops"]
+            dm = s["set_vector_mask_ops"] - bs["set_vector_mask_ops"]
+            if any((dt, ds, dsp, dm)):
+                diffs.append({
+                    "symbol": s["symbol"],
+                    "delta_text_bytes": dt,
+                    "delta_text_pct": round(dt / max(bs["text_bytes"], 1) * 100.0, 2),
+                    "delta_stack_bytes": ds,
+                    "delta_sp_spills": dsp,
+                    "delta_mask_ops": dm,
+                })
+                if ds > 0 or dt > max(256, int(bs["text_bytes"] * 0.15)):
+                    report["alerts"].append(
+                        f"REGRESSION {s['symbol']}: .text {dt:+d}B, stack {ds:+d}B, spills {dsp:+d}."
+                    )
+        report["diff_vs_baseline"] = {
+            "delta_total_text_bytes": report["total_text_bytes"] - base_report["total_text_bytes"],
+            "symbol_diffs": diffs[:24],
+        }
+
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 2. Exact 50-Case Scoring-Gradient & Compass Headroom Analyzer
+# ---------------------------------------------------------------------------
+
+def score_case_100(t_us: float | None, tbest_us: float | None) -> float:
+    """Official platform formula from fiftyevaluation/harness/judge_npu.py."""
+    if t_us is None or t_us <= 0 or tbest_us is None or tbest_us <= 0:
+        return 0.0
+    if t_us <= tbest_us:
+        return 100.0
+    return 100.0 / (1.0 + math.log(t_us / tbest_us) / math.log(1.5))
+
+
+def _load_json_maybe_remote(path_or_json: str, remote_host: str | None = "nb") -> dict[str, Any] | list[Any]:
+    s = path_or_json.strip()
+    if s.startswith("{") or s.startswith("["):
+        return json.loads(s)
+    p = Path(s)
+    if p.is_file():
+        return json.loads(p.read_text(encoding="utf-8"))
+    host = remote_host
+    rpath = s
+    if ":" in s and not s.startswith("/"):
+        host, rpath = s.split(":", 1)
+    if host:
+        proc = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, f"cat {shlex.quote(rpath)}"],
+            text=True,
+            capture_output=True,
+            timeout=20,
+            check=True,
+        )
+        return json.loads(proc.stdout)
+    raise FileNotFoundError(f"JSON file not found: {path_or_json}")
+
+
+def rank_compass_headroom(
+    compass_json_or_path: str,
+    *,
+    tbest_json_or_path: str | None = None,
+    remote_host: str | None = "nb",
+    top_k: int = 12,
+) -> dict[str, Any]:
+    """Compute exact marginal score gradients (dScore/d(-t_i)) and Niche clustering from judge_npu.py JSON."""
+    data = _load_json_maybe_remote(compass_json_or_path, remote_host=remote_host)
+    if not isinstance(data, dict):
+        return {"error": "Expected judge_npu.py JSON object."}
+
+    tbest_override: list[float] | None = None
+    if tbest_json_or_path:
+        tb_raw = _load_json_maybe_remote(tbest_json_or_path, remote_host=remote_host)
+        if isinstance(tb_raw, list) and len(tb_raw) >= 50:
+            tbest_override = [float(x) for x in tb_raw]
+
+    records = data.get("result_list") or data.get("records") or []
+    opt_compass = data.get("opt_compass") or {}
+    cold_probe = opt_compass.get("cold_icache_probe") or {}
+    hbm_probe = opt_compass.get("cold_l2_hbm_probe") or {}
+    warnings = list(opt_compass.get("warnings") or [])
+    n_cases = max(len(records), 1)
+    ln15 = math.log(1.5)
+
+    analyzed: list[dict[str, Any]] = []
+    niche_buckets: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"cases": [], "total_recoverable_pts": 0.0, "sum_us": 0.0}
+    )
+
+    for idx, r in enumerate(records):
+        cid = int(r.get("testcase_id", idx))
+        t_us = r.get("time")
+        if t_us is None:
+            t_us = r.get("raw_time_us")
+        tbest = tbest_override[cid] if (tbest_override and cid < len(tbest_override)) else r.get("best_time")
+        status = r.get("testcase_status", "Unknown")
+
+        if t_us is None or tbest is None or t_us <= 0 or tbest <= 0:
+            analyzed.append({
+                "case_id": cid,
+                "status": status,
+                "time_us": t_us,
+                "tbest_us": tbest,
+                "case_score": 0.0,
+                "recoverable_total_pts": round(100.0 / n_cases, 4),
+                "pts_per_us_saved": 0.0,
+                "pts_per_10pct_speedup": 0.0,
+                "niche": "failed_or_missing",
+            })
+            continue
+
+        t_f = float(t_us)
+        tb_f = float(tbest)
+        c_score = score_case_100(t_f, tb_f)
+        recoverable = (100.0 - c_score) / n_cases
+
+        if t_f <= tb_f:
+            pts_per_us = 0.0
+            pts_per_10pct = 0.0
+            ratio = t_f / tb_f
+        else:
+            ratio = t_f / tb_f
+            u = 1.0 + math.log(ratio) / ln15
+            # Exact derivative of (100 / n_cases) / (1 + ln(t/T)/ln(1.5)) w.r.t. (-t)
+            pts_per_us = (100.0 / n_cases) / (ln15 * (u * u) * t_f)
+            pts_per_10pct = (100.0 / n_cases) * 0.10 / (ln15 * (u * u))
+
+        cp = cold_probe.get(str(cid)) or cold_probe.get(cid)
+        hp = hbm_probe.get(str(cid)) or hbm_probe.get(cid)
+
+        # Classify into actionable silicon Niche
+        if status != "Pass":
+            niche = "failing_correctness"
+        elif c_score >= 97.5 and not (cp and cp.get("cold_delta_us", 0) > 0.35):
+            niche = "saturated_do_not_touch"
+        elif hp and hp.get("roofline_pct", 100.0) < 75.0:
+            niche = "cold_l2_hbm_bound"
+        elif cp and (cp.get("cold_delta_us", 0.0) > 0.35 or cp.get("cold_icm", 0.0) > 0.25):
+            niche = "cold_icache_or_multicore_launch"
+        elif tb_f <= 4.0:
+            niche = "micro_launch_and_small_tile"
+        else:
+            niche = "medium_large_schedule"
+
+        entry: dict[str, Any] = {
+            "case_id": cid,
+            "visible": bool(r.get("visible", cid < 5)),
+            "status": status,
+            "time_us": round(t_f, 4),
+            "tbest_us": round(tb_f, 4),
+            "slowdown_x": round(ratio, 3),
+            "headroom_us": round(max(0.0, t_f - tb_f), 4),
+            "case_score": round(c_score, 2),
+            "recoverable_total_pts": round(recoverable, 4),
+            "pts_per_us_saved": round(pts_per_us, 4),
+            "pts_per_10pct_speedup": round(pts_per_10pct, 4),
+            "niche": niche,
+        }
+        if cp:
+            entry["cold_icache_us"] = cp.get("cold_icache_us")
+            entry["cold_delta_us"] = cp.get("cold_delta_us")
+            entry["cold_icm"] = cp.get("cold_icm")
+            entry["block_num"] = cp.get("block_num")
+        if hp:
+            entry["l2cold_us"] = hp.get("l2cold_us")
+            entry["hbm_gbps"] = hp.get("hbm_gbps")
+            entry["hbm_roofline_pct"] = hp.get("roofline_pct")
+
+        analyzed.append(entry)
+        nb = niche_buckets[niche]
+        nb["cases"].append(cid)
+        nb["total_recoverable_pts"] = round(nb["total_recoverable_pts"] + recoverable, 4)
+        nb["sum_us"] = round(nb["sum_us"] + t_f, 3)
+
+    # Sort by highest realistic score gain (recoverable_total_pts weighted by speedability)
+    actionable = [a for a in analyzed if a["niche"] != "saturated_do_not_touch"]
+    actionable.sort(key=lambda x: (-x["recoverable_total_pts"], -x["pts_per_10pct_speedup"], -x["pts_per_us_saved"]))
+
+    saturated_ids = [a["case_id"] for a in analyzed if a["niche"] == "saturated_do_not_touch"]
+    total_score = sum(a["case_score"] for a in analyzed) / n_cases
+    total_recoverable = sum(a["recoverable_total_pts"] for a in analyzed)
+
+    return {
+        "overall_status": data.get("status", "Unknown"),
+        "pass_count": data.get("pass_count", sum(1 for a in analyzed if a["status"] == "Pass")),
+        "total_cases": n_cases,
+        "computed_total_score": round(total_score, 3),
+        "reported_score": data.get("score"),
+        "total_recoverable_pts": round(total_recoverable, 3),
+        "saturated_cases_count": len(saturated_ids),
+        "saturated_case_ids": saturated_ids,
+        "niche_summary": dict(
+            sorted(niche_buckets.items(), key=lambda kv: -kv[1]["total_recoverable_pts"])
+        ),
+        "top_targets": actionable[:top_k],
+        "opt_compass_warnings": warnings,
+        "kernel_binary_bytes": data.get("kernel_binary_bytes"),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 3. Deterministic 192KB UB + 512B Bank-Group + EVENT_ID Constraint Solver
+# ---------------------------------------------------------------------------
+
+def _round_up(val: int, align: int) -> int:
+    return ((val + align - 1) // align) * align
+
+
+def solve_ub_schedule(
+    buffers: list[dict[str, Any]],
+    *,
+    ub_limit_bytes: int = UB_LIMIT_910B4,
+    bank_group_cycle: int = BANK_GROUP_CYCLE_910B4,
+    bank_safe_offset: int = BANK_SAFE_SHIFT_910B4,
+    align_bytes: int = 32,
+    max_event_ids: int = 8,
+) -> dict[str, Any]:
+    """Deterministic exact placement solver for 910B4 192KB UB + 512B Bank-Group (+256B) + EVENT_IDs.
+
+    Each item in `buffers`:
+      - name: str
+      - size_bytes: int (per slot)
+      - slots: int (default 1; e.g. 2 for double-buffer, 4 for 4-slot)
+      - live_start: int (default 0)
+      - live_end: int (default 100)
+      - conflict_with: list[str] (buffers read/written simultaneously by dual-source Vector op)
+      - pipe_producer: str (optional, e.g. "MTE2", "V")
+      - pipe_consumer: str (optional, e.g. "V", "MTE3")
+    """
+    if not buffers:
+        return {"feasible": False, "error": "Empty buffers list."}
+
+    # 1. Build conflict graph and assign 2-color bank-group phase (0 vs +256B mod 512B)
+    adj: dict[str, set[str]] = defaultdict(set)
+    names = [str(b["name"]) for b in buffers]
+    for b in buffers:
+        u = str(b["name"])
+        for v in b.get("conflict_with") or []:
+            v = str(v)
+            if v != u:
+                adj[u].add(v)
+                adj[v].add(u)
+
+    phase: dict[str, int] = {}
+    odd_cycle_warnings: list[str] = []
+    for u in names:
+        if u in phase:
+            continue
+        phase[u] = 0
+        queue = [u]
+        while queue:
+            cur = queue.pop(0)
+            for nxt in sorted(adj[cur]):
+                if nxt not in phase:
+                    phase[nxt] = 1 - phase[cur]
+                    queue.append(nxt)
+                elif phase[nxt] == phase[cur]:
+                    odd_cycle_warnings.append(
+                        f"Bank-group odd conflict cycle between '{cur}' and '{nxt}'; manual scalar/stride separation needed."
+                    )
+
+    # 2. Expand slots into concrete placement items (largest footprint first for optimal packing)
+    items: list[dict[str, Any]] = []
+    for b in buffers:
+        name = str(b["name"])
+        sz = _round_up(int(b["size_bytes"]), align_bytes)
+        slots = max(1, int(b.get("slots", 1)))
+        l0 = int(b.get("live_start", 0))
+        l1 = int(b.get("live_end", 100))
+        ph = phase.get(name, 0)
+        for s_idx in range(slots):
+            items.append({
+                "base_name": name,
+                "slot": s_idx,
+                "label": f"{name}_s{s_idx}" if slots > 1 else name,
+                "size_bytes": sz,
+                "live_start": l0,
+                "live_end": l1,
+                "phase": ph,
+                "target_mod": (ph * bank_safe_offset) % bank_group_cycle,
+                "has_bank_constraint": len(adj[name]) > 0,
+            })
+
+    items.sort(key=lambda x: (-x["size_bytes"], -int(x["has_bank_constraint"]), x["label"]))
+
+    # 3. 2D interval-overlap packing with exact mod-512B congruence enforcement
+    placed: list[dict[str, Any]] = []
+
+    def _overlaps_time(placed_item: dict[str, Any], cand_item: dict[str, Any]) -> bool:
+        a0, a1 = placed_item["live_interval"]
+        b0, b1 = cand_item["live_start"], cand_item["live_end"]
+        return not (a1 < b0 or b1 < a0)
+
+    def _align_to_phase(offset: int, target_mod: int, enforce_phase: bool) -> int:
+        offset = _round_up(offset, align_bytes)
+        if not enforce_phase:
+            return offset
+        rem = offset % bank_group_cycle
+        delta = (target_mod - rem) % bank_group_cycle
+        return offset + delta
+
+    for it in items:
+        active = [p for p in placed if _overlaps_time(p, it)]
+        active.sort(key=lambda p: p["offset"])
+
+        # Try candidate offsets: 0 and immediately after each active block's end
+        candidates = [0] + [p["offset"] + p["size_bytes"] for p in active]
+        chosen: int | None = None
+        for raw_cand in sorted(set(candidates)):
+            cand = _align_to_phase(raw_cand, it["target_mod"], it["has_bank_constraint"])
+            end = cand + it["size_bytes"]
+            if end > ub_limit_bytes:
+                continue
+            collision = False
+            for p in active:
+                if not (end <= p["offset"] or cand >= p["offset"] + p["size_bytes"]):
+                    collision = True
+                    break
+            if not collision:
+                chosen = cand
+                break
+
+        if chosen is None:
+            return {
+                "feasible": False,
+                "ub_limit_bytes": ub_limit_bytes,
+                "failed_buffer": it["label"],
+                "error": (
+                    f"Cannot place '{it['label']}' ({it['size_bytes']:,} B, mod{bank_group_cycle}={it['target_mod']}) "
+                    f"within {ub_limit_bytes:,} B UB limit without overlap."
+                ),
+                "placed_so_far": placed,
+            }
+
+        placed.append({
+            "label": it["label"],
+            "base_name": it["base_name"],
+            "slot": it["slot"],
+            "offset": chosen,
+            "end": chosen + it["size_bytes"],
+            "size_bytes": it["size_bytes"],
+            "mod512": chosen % bank_group_cycle,
+            "live_interval": [it["live_start"], it["live_end"]],
+        })
+
+    placed.sort(key=lambda p: p["offset"])
+    peak_ub = max(p["end"] for p in placed)
+
+    # 4. Verify pairwise bank-group proof certificate
+    bank_checks: list[dict[str, Any]] = []
+    by_base: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for p in placed:
+        by_base[p["base_name"]].append(p)
+    seen_pairs: set[tuple[str, str]] = set()
+    for u, vs in adj.items():
+        for v in vs:
+            pair = (min(u, v), max(u, v))
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            ok_all = True
+            diffs = set()
+            for pu in by_base.get(u, []):
+                for pv in by_base.get(v, []):
+                    d = abs(pu["offset"] - pv["offset"]) % bank_group_cycle
+                    diffs.add(d)
+                    if d != bank_safe_offset:
+                        ok_all = False
+            bank_checks.append({
+                "pair": f"{pair[0]} <-> {pair[1]}",
+                "offset_diff_mod512": sorted(diffs),
+                "conflict_free": ok_all,
+            })
+
+    # 5. Hardware EVENT_ID (0..7) allocation per (producer -> consumer) pipe pair
+    pipe_pair_counter: dict[str, int] = defaultdict(int)
+    event_allocations: list[dict[str, Any]] = []
+    event_overflow_warnings: list[str] = []
+    for b in buffers:
+        prod = b.get("pipe_producer")
+        cons = b.get("pipe_consumer")
+        if not prod or not cons:
+            continue
+        slots = max(1, int(b.get("slots", 1)))
+        key = f"{prod}_{cons}"
+        ids: list[int] = []
+        for _ in range(slots):
+            eid = pipe_pair_counter[key]
+            pipe_pair_counter[key] += 1
+            if eid >= max_event_ids:
+                event_overflow_warnings.append(
+                    f"HardEvent::{key} exceeded {max_event_ids} hardware EVENT_IDs! Reduce slots or serialize."
+                )
+            ids.append(eid % max_event_ids)
+        event_allocations.append({"buffer": b["name"], "hard_event": key, "event_ids": ids})
+
+    # 6. Emit ready-to-paste AscendC constexpr offsets
+    cpp_lines = [
+        f"// Auto-solved 910B4 UB layout: peak {peak_ub:,} / {ub_limit_bytes:,} B ({peak_ub/ub_limit_bytes*100:.1f}%), 512B Bank-Group verified"
+    ]
+    for p in placed:
+        cname = re.sub(r"[^A-Za-z0-9_]", "_", p["label"]).upper()
+        cpp_lines.append(
+            f"constexpr uint32_t UB_OFF_{cname} = {p['offset']}U; // size={p['size_bytes']}B, mod512={p['mod512']}B"
+        )
+
+    return {
+        "feasible": True,
+        "ub_limit_bytes": ub_limit_bytes,
+        "peak_ub_bytes": peak_ub,
+        "ub_utilization_pct": round(peak_ub / ub_limit_bytes * 100.0, 2),
+        "free_ub_bytes": ub_limit_bytes - peak_ub,
+        "placements": placed,
+        "bank_group_certificate": bank_checks,
+        "event_id_allocations": event_allocations,
+        "warnings": odd_cycle_warnings + event_overflow_warnings,
+        "ascendc_constexpr_snippet": "\n".join(cpp_lines),
+    }

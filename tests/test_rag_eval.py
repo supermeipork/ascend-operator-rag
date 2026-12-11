@@ -164,7 +164,7 @@ def run_all_tests() -> None:
     assert_true(proc.returncode == 0, f"MCP stdio exited cleanly (rc={proc.returncode})")
     lines = [json.loads(l) for l in proc.stdout.strip().splitlines() if l.strip()]
     assert_true(len(lines) == 3, f"Received 3 JSON-RPC responses")
-    assert_true(len(lines[1]["result"]["tools"]) == 19, f"Exposed {len(lines[1]['result']['tools'])} MCP tools")
+    assert_true(len(lines[1]["result"]["tools"]) == 22, f"Exposed {len(lines[1]['result']['tools'])} MCP tools (full)")
 
     print("\n10. Testing HTTP REST API + OpenAPI 3.1 + Streamable HTTP MCP (/mcp) + /api/brief + /api/audit...")
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(svc, "127.0.0.1", 0))
@@ -224,12 +224,65 @@ def run_all_tests() -> None:
             json={"jsonrpc": "2.0", "id": 99, "method": "tools/list"},
             timeout=5,
         ).json()
-        assert_true(len(r_mcp["result"]["tools"]) == 19, "POST /mcp Streamable HTTP MCP OK (19 tools)")
+        assert_true(len(r_mcp["result"]["tools"]) == 22, "POST /mcp Streamable HTTP MCP OK (22 tools)")
     finally:
         server.shutdown()
         server.server_close()
 
-    print("\nALL 10 END-TO-END VERIFICATION SUITES PASSED!")
+    print("\n11. Testing v4.0 Neuro-Symbolic Silicon Engines (ISA Microscope, Compass Headroom, UB+Bank Solver)...")
+    sample_disasm_base = """
+0000000000000000 <ConfusionTransposeD_schMode_0>:
+   0: 01 00 00 00  COPY_GM_TO_UB r0, r1
+   4: 02 00 00 00  SET_FLAG MTE2, MTE3, 0
+   8: 03 00 00 00  WAIT_FLAG MTE2, MTE3, 0
+   c: 04 00 00 00  COPY_UB_TO_GM r2, r0
+"""
+    sample_disasm_bad = """
+0000000000000000 <ConfusionTransposeD_schMode_0>:
+   0: 01 00 00 00  SUB SP, SP, #1936
+   4: 02 00 00 00  ST [SP, #16], r3
+   8: 03 00 00 00  SET_VECTOR_MASK 0, 256
+   c: 04 00 00 00  PIPE_BARRIER ALL
+  10: 05 00 00 00  COPY_UB_TO_GM r2, r0
+"""
+    isa_rep = svc.inspect_kernel_isa(disasm_text=sample_disasm_bad, baseline_disasm_text=sample_disasm_base)
+    assert_true(
+        isa_rep["symbols"][0]["stack_frame_bytes"] == 1936 and isa_rep["symbols"][0]["pipe_barrier_all_ops"] == 1,
+        f"inspect_kernel_isa caught 1936B stack frame & PIPE_BARRIER<ALL> (alerts={len(isa_rep['alerts'])})",
+    )
+    assert_true(
+        any("REGRESSION" in a for a in isa_rep["alerts"]),
+        "inspect_kernel_isa flagged stack/text regression vs baseline",
+    )
+
+    sample_compass = json.dumps({
+        "status": "Pass",
+        "score": 82.5,
+        "pass_count": 3,
+        "result_list": [
+            {"testcase_id": 0, "visible": True, "testcase_status": "Pass", "time": 3.30, "best_time": 3.28},
+            {"testcase_id": 1, "visible": True, "testcase_status": "Pass", "time": 5.50, "best_time": 3.28},
+            {"testcase_id": 31, "visible": False, "testcase_status": "Pass", "time": 18.0, "best_time": 10.99},
+        ],
+        "opt_compass": {
+            "cold_icache_probe": {"1": {"warm_us": 5.5, "cold_icache_us": 6.4, "cold_delta_us": 0.9, "cold_icm": 0.42, "block_num": 4}},
+            "cold_l2_hbm_probe": {"31": {"warm_us": 18.0, "l2cold_us": 24.0, "hbm_gbps": 520.0, "roofline_pct": 47.8, "bytes": 4194304, "block_num": 40}},
+            "warnings": [],
+        },
+    })
+    hr = svc.rank_compass_headroom(sample_compass)
+    assert_true(hr["saturated_case_ids"] == [0], f"rank_compass_headroom identified saturated case 0 ({hr['saturated_case_ids']})")
+    assert_true(hr["top_targets"][0]["case_id"] in {1, 31} and hr["top_targets"][0]["pts_per_us_saved"] > 0, f"rank_compass_headroom computed exact gradient top target={hr['top_targets'][0]['case_id']}")
+
+    ub_sol = svc.solve_ub_schedule([
+        {"name": "srcA", "size_bytes": 16384, "slots": 2, "live_start": 0, "live_end": 2, "conflict_with": ["srcB"], "pipe_producer": "MTE2", "pipe_consumer": "V"},
+        {"name": "srcB", "size_bytes": 16384, "slots": 2, "live_start": 0, "live_end": 2, "conflict_with": ["srcA"], "pipe_producer": "MTE2", "pipe_consumer": "V"},
+        {"name": "dst", "size_bytes": 16384, "slots": 2, "live_start": 1, "live_end": 3, "pipe_producer": "V", "pipe_consumer": "MTE3"},
+    ])
+    assert_true(ub_sol["feasible"] and ub_sol["peak_ub_bytes"] <= 196608, f"solve_ub_schedule packed cleanly: peak={ub_sol['peak_ub_bytes']:,}B ({ub_sol['ub_utilization_pct']}%)")
+    assert_true(ub_sol["bank_group_certificate"][0]["conflict_free"], f"solve_ub_schedule proved +256B mod512 bank-conflict-free: {ub_sol['bank_group_certificate']}")
+
+    print("\nALL 11 END-TO-END VERIFICATION SUITES PASSED!")
 
 
 if __name__ == "__main__":

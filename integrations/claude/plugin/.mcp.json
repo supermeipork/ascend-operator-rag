@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "rag": {
+      "command": "/home/jack/ascend-operator-rag/.venv/bin/python",
+      "args": [
+        "/home/jack/ascend-operator-rag/src/ascend_rag/mcp_server.py",
+        "--profile",
+        "extreme"
+      ],
+      "env": {
+        "ASCEND_RAG_SOC": "Ascend910B4",
+        "ASCEND_RAG_CANN": "9.2.1",
+        "ASCEND_RAG_MCP_PROFILE": "extreme",
+        "PYTHONUNBUFFERED": "1"
+      }
+    }
+  }
+}

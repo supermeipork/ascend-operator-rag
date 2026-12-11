@@ -1,6 +1,6 @@
 # Unified Ascend Operator Intelligence RAG Configuration (Calibrated on real Ascend910B4 + CANN 9.2.1)
 project_name: ascend-operator-rag
-version: "3.1.0"
+version: "4.0.0"
 
 # Default target environment (verified on ssh nb: Ascend910B4, NpuArch=2201, CANN 9.2.1)
 target:

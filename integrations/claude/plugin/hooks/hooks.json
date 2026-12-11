@@ -1,0 +1,49 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/jack/ascend-operator-rag/.venv/bin/python \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/session_start_silicon.py\" --root /home/jack/ascend-operator-rag",
+            "async": false
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/jack/ascend-operator-rag/.venv/bin/python \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/guard_immutable_harness.py\"",
+            "async": false
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/jack/ascend-operator-rag/.venv/bin/python \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/pre_compile_audit.py\" --root /home/jack/ascend-operator-rag",
+            "async": false
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/jack/ascend-operator-rag/.venv/bin/python \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/verify_before_stop.py\"",
+            "async": false
+          }
+        ]
+      }
+    ]
+  }
+}
