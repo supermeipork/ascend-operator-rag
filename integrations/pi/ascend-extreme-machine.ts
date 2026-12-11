@@ -314,7 +314,7 @@ function refreshFooterStatus(ctx: any, autoRounds = 0, sprintActive = false) {
         (sprintActive ? ` r=${autoRounds}/${MAX_AUTO_ROUNDS}` : "") +
         clTag;
     }
-    ctx.ui?.setStatus?.("ascend-machine", `910B4 v6.0 | ${mId}:${th} | ${sprintPart}`);
+    ctx.ui?.setStatus?.("ascend-machine", `910B4 v6.1 | ${mId}:${th} | ${sprintPart}`);
   } catch {
     // ignore in non-TUI mode
   }
@@ -606,8 +606,8 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
       "enforces 7-file whitelist + Tree-sitter AST audit, rsyncs 7 files to nb, runs check_submit.py + judge_npu.py " +
       "(fast --only OR full --opt-compass --calibrate-floor + optional multiseed), computes exact score gradients & Pareto verdict.",
     parameters: Type.Object({
-      mode: Type.Union([Type.Literal("fast"), Type.Literal("compass")], {
-        description: "'fast' for niche subset (--only), 'compass' for full 50-case --opt-compass --calibrate-floor",
+      mode: Type.Union([Type.Literal("fast"), Type.Literal("fast_cold"), Type.Literal("fast_l2cold"), Type.Literal("compass")], {
+        description: "'fast' (msprof warm on --only), 'fast_cold' (msprof cold-ICache on --only), 'fast_l2cold' (msprof 216MiB L2-flush on --only), 'compass' (full 50-case 3-axis Pass A/B/C + 12-case cold-ICache)",
       }),
       only_cases: Type.Optional(Type.String({ description: "Comma-separated case IDs for fast mode (e.g. '31,32,33')" })),
       remote_eval_dir: Type.Optional(Type.String({ description: "Remote fiftyevaluation path on nb (default: ~/fiftyevaluation)" })),
@@ -687,7 +687,13 @@ flags = ["--out-json", out_json]
 if not skip_build:
     flags.append("--build")
 if mode == "compass":
-    flags.extend(["--opt-compass", "--calibrate-floor"])
+    flags.extend(["--opt-compass", "--calibrate-floor", "--cold-cases", "0,1,2,3,4,6,11,16,29,30,33,49"])
+elif mode == "fast_cold":
+    flags.extend(["--msprof", "--profile-mode", "cold", "--rounds", "2"])
+elif mode == "fast_l2cold":
+    flags.extend(["--msprof", "--profile-mode", "l2cold", "--rounds", "2"])
+else:
+    flags.extend(["--msprof", "--profile-mode", "warm", "--rounds", "2"])
 if only_cases:
     flags.extend(["--only", only_cases])
 
@@ -787,6 +793,11 @@ out = {
     "cluster_action_plan": hr.get("cluster_action_plan"),
     "saturated_count": hr.get("saturated_cases_count"),
     "top_5_targets": (hr.get("top_targets") or [])[:5],
+    "fast_per_case_us": (
+        {str(r.get("case", i)): {"raw_us": r.get("raw_time_us", r.get("time")), "aiv_us": r.get("aiv_us"), "blk": r.get("block_num"), "icm": r.get("icache_miss_rate"), "st": r.get("testcase_status")}
+         for i, r in enumerate(data.get("result") or [])}
+        if mode != "compass" else None
+    ),
     "opt_compass_warnings": hr.get("opt_compass_warnings"),
     "kernel_binary_bytes": data.get("kernel_binary_bytes"),
 }
@@ -942,6 +953,7 @@ print(json.dumps({
     parameters: Type.Object({
       target_file: Type.String({ description: "Relative path inside the 7-file whitelist (e.g. op_host/confusion_transpose_d_tiling.cpp)" }),
       only_cases: Type.String({ description: "Comma-separated target case IDs (e.g. '31,32,33')" }),
+      profile_mode: Type.Optional(Type.Union([Type.Literal("warm"), Type.Literal("cold"), Type.Literal("l2cold")], { description: "Hardware msprof mode (default: warm)" })),
       variants: Type.Array(
         Type.Object({
           label: Type.String(),
@@ -995,7 +1007,8 @@ print(json.dumps({
           try {
             pushFile(tmpFile, `${rdir.replace(/\/$/, "")}/code/${rel}`);
             const outJson = `/tmp/pi_sw_${Date.now()}.json`;
-            const script = `set -euo pipefail\nexport PATH="/opt/venv/bin:/usr/local/bin:$PATH"\ncd ${rdir}\nsource env.sh\npython3 harness/judge_npu.py --build --only ${params.only_cases} --out-json ${outJson}\necho ===J===\ncat ${outJson}\nrm -f ${outJson}\n`;
+            const pMode = params.profile_mode || "warm";
+            const script = `set -euo pipefail\nexport PATH="/opt/venv/bin:/usr/local/bin:$PATH"\ncd ${rdir}\nsource env.sh\npython3 harness/judge_npu.py --build --msprof --profile-mode ${pMode} --rounds 2 --only ${params.only_cases} --out-json ${outJson}\necho ===J===\ncat ${outJson}\nrm -f ${outJson}\n`;
             const p = execFileSync("ssh", ["-o", "BatchMode=yes", host, "bash -s"], {
               input: script,
               encoding: "utf-8",
@@ -1007,10 +1020,11 @@ print(json.dumps({
             let sumUs = 0;
             let rIdx = 0;
             for (const r of d.result || d.result_list || []) {
-              if (r.time != null) {
+              const tVal = r.raw_time_us ?? r.msprof_us ?? r.time;
+              if (tVal != null) {
                 const cidKey = r.case != null ? String(r.case) : (/^\d+$/.test(String(r.testcase_id ?? "")) ? String(r.testcase_id) : String(rIdx));
-                perCase[cidKey] = Number(r.time);
-                sumUs += Number(r.time);
+                perCase[cidKey] = Number(tVal);
+                sumUs += Number(tVal);
               }
               rIdx += 1;
             }
@@ -1137,6 +1151,7 @@ finally:
     parameters: Type.Object({
       niche: Type.String({ description: "Stalled Niche name (e.g. micro_launch_and_small_tile, cold_l2_hbm_bound, schMode_4)" }),
       target_cases: Type.String({ description: "Comma-separated target case IDs (e.g. '31,32,33' or '0,1,2,3,4')" }),
+      profile_mode: Type.Optional(Type.Union([Type.Literal("warm"), Type.Literal("cold"), Type.Literal("l2cold")], { description: "Hardware msprof race metric (default: warm; use cold for Axis B, l2cold for Axis C)" })),
       hint: Type.Optional(Type.String({ description: "Specific ISA/msprof bottleneck clue to hand both parallel islands" })),
       models: Type.Optional(
         Type.Array(Type.String(), {
@@ -1231,14 +1246,15 @@ try:
         sync_cmd = f"tar -czf - -C {shlex.quote(str(wt))} {tar_files} | ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(f'mkdir -p {rdir}/code && tar -xzf - -C {rdir}/code')}"
         subprocess.run(["bash", "-lc", sync_cmd], check=True, capture_output=True, timeout=45)
         out_json = f"/tmp/pi_pevo_{isl['island']}_{int(time.time())}.json"
-        script = f"set -euo pipefail\\nexport PATH=\\"/opt/venv/bin:/usr/local/bin:$PATH\\"\\ncd {rdir}\\nsource env.sh\\npython3 harness/check_submit.py\\npython3 harness/judge_npu.py --build --only {only_cases} --out-json {out_json}\\necho ===J===\\ncat {out_json}\\nrm -f {out_json}\\n"
-        p = subprocess.run(["ssh", "-o", "BatchMode=yes", host, "bash -s"], input=script, text=True, capture_output=True, timeout=300)
+        pmode = ${JSON.stringify(params.profile_mode || "warm")}
+        script = f"set -euo pipefail\\nexport PATH=\\"/opt/venv/bin:/usr/local/bin:$PATH\\"\\ncd {rdir}\\nsource env.sh\\npython3 harness/check_submit.py\\npython3 harness/judge_npu.py --build --msprof --profile-mode {pmode} --rounds 2 --only {only_cases} --out-json {out_json}\\necho ===J===\\ncat {out_json}\\nrm -f {out_json}\\n"
+        p = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", host, "bash -s"], input=script, text=True, capture_output=True, timeout=360)
         if "===J===" not in p.stdout:
             evaluated.append({**isl, "sum_us": None, "status": "ERROR_BUILD_OR_RUN", "reason": p.stderr[-400:]})
             continue
         d = json.loads(p.stdout.split("===J===", 1)[1].strip())
         recs = d.get("result") or d.get("result_list") or []
-        sum_us = sum(float(r["time"]) for r in recs if r.get("time") is not None)
+        sum_us = sum(float(r.get("raw_time_us") if r.get("raw_time_us") is not None else r["time"]) for r in recs if (r.get("raw_time_us") is not None or r.get("time") is not None))
         evaluated.append({**isl, "status": d.get("status"), "sum_us": round(sum_us, 4) if d.get("status") == "Pass" else None})
 
     passing = [e for e in evaluated if e.get("status") == "Pass" and e.get("sum_us") is not None]
