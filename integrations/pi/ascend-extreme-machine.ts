@@ -127,7 +127,7 @@ function loadSiliconAnchor(cwd: string): string {
   return (
     note +
     frontier +
-    "\nMachine Mandate: Use native atomic tools `ascend_nb_eval`, `ascend_git_verdict`, `ascend_nb_sweep` + direct MCP tools " +
+    "\nMachine Mandate: Use native atomic tools `ascend_nb_eval`, `ascend_git_verdict`, `ascend_nb_sweep`, `ascend_nb_msprof`, `ascend_parallel_evolve` + direct MCP tools " +
     "(`rank_compass_headroom`, `build_optimization_brief`, `inspect_kernel_isa`, `solve_ub_schedule`, `lookup_cann_header`, `audit_ascendc_kernel`)."
   );
 }
@@ -152,7 +152,7 @@ const AUTONOMOUS_SPRINT_PROTOCOL = [
   '   - Call `ascend_git_verdict(action="promote"|"rollback", niche=..., hypothesis=..., failure_reason=...)` on EVERY tested round!',
   "   - Only promote when verdict is `PROMOTE_READY` (`50/50 Pass`, score gain >= +0.05, Pass B cold-ICache <= +0.08us, Pass C cold-L2 <= -1.5%).",
   "5. ANTI-COLLAPSE BREAKTHROUGH:",
-  "   - When `breakthrough_mode_triggered: true` (stalls >= 3 on a niche), STOP constant tweaks. Read raw `msobjdump` + `msprof` and execute a structural/algorithmic redesign (e.g. kill residual TQueBind, split hot/cold `.text`, fuse 1-call 5HD+DataCopy, change split axis, or constexpr specialize hot geometry).",
+  "   - When `breakthrough_mode_triggered: true` (stalls >= 3 on a niche), STOP constant tweaks. Call `ascend_nb_msprof(case_id=...)` + `inspect_kernel_isa`, then call `ascend_parallel_evolve(niche=..., target_cases=...)` to fork 2 heterogeneous models (DeepSeek + MiniMax/Kimi) in parallel git worktrees and splice the winning structural redesign!",
 ].join("\n");
 
 function checkImmutableOrWhitelist(filePath: string, cwd: string): string | null {
@@ -295,7 +295,7 @@ function refreshFooterStatus(ctx: any, autoRounds = 0, sprintActive = false) {
         (sprintActive ? ` auto=${autoRounds}/${MAX_AUTO_ROUNDS}` : "") +
         (top ? ` top=c${top.case_id}(${top.niche})` : "");
     }
-    ctx.ui?.setStatus?.("ascend-machine", `910B4 v4.2 | ${mId}:${th} | ${sprintPart}`);
+    ctx.ui?.setStatus?.("ascend-machine", `910B4 v4.3 | ${mId}:${th} | ${sprintPart}`);
   } catch {
     // ignore in non-TUI mode
   }
@@ -694,8 +694,10 @@ out = {
     "status": data.get("status"),
     "pass_count": data.get("pass_count"),
     "score": data.get("score"),
+    "estimated_total_score": data.get("estimated_total_score"),
     "pareto_note": pareto_note,
     "total_recoverable_pts": hr.get("total_recoverable_pts"),
+    "optimality_certificate": hr.get("optimality_certificate"),
     "saturated_count": hr.get("saturated_cases_count"),
     "top_5_targets": (hr.get("top_targets") or [])[:5],
     "opt_compass_warnings": hr.get("opt_compass_warnings"),
@@ -947,7 +949,253 @@ print(json.dumps({
     },
   });
 
+  // 7b. Native Atomic Tool #4: `ascend_nb_msprof` (Live CANN 9.2.1 8-CSV msprof op Pipe/Bank/L2/ICache Diagnosis)
+  pi.registerTool({
+    name: "ascend_nb_msprof",
+    label: "Ascend 910B4 msprof 8-CSV Profiler",
+    description:
+      "Capture live CANN 9.2.1 `msprof op` 8-CSV hardware counters (PipeUtilization, ResourceConflictRatio, L2Cache, Memory, MemoryUB, OpBasicInfo) " +
+      "for a single target case on `nb`, pull the CSVs back to WSL, and return exact Roofline + bottleneck diagnosis.",
+    parameters: Type.Object({
+      case_id: Type.Integer({ description: "Target case ID (0..49) to profile via msprof op on nb" }),
+      operator: Type.Optional(Type.String({ description: "Operator name (default: ConfusionTransposeD)" })),
+      remote_eval_dir: Type.Optional(Type.String()),
+      remote_host: Type.Optional(Type.String()),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const host = params.remote_host || DEFAULT_REMOTE_HOST;
+      const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
+      const opName = params.operator || "ConfusionTransposeD";
+      const cid = Number(params.case_id);
+
+      const helperPy = `
+import json, shlex, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(path.join(RAG_ROOT, "src"))})
+from ascend_rag.service import AscendRAGService
+
+host = ${JSON.stringify(host)}
+rdir = ${JSON.stringify(rdir)}
+op = ${JSON.stringify(opName)}
+cid = ${cid}
+tag = f"pi_msprof_c{cid}_{int(time.time())}"
+rprof = f"/tmp/{tag}"
+ltmp = Path(tempfile.mkdtemp(prefix=f"{tag}_"))
+try:
+    script = f"""
+set -euo pipefail
+export PATH="/opt/venv/bin:/usr/local/bin:$PATH"
+cd {rdir}
+source env.sh
+rm -rf {rprof}
+msprof op --output={rprof} python3 harness/judge_npu.py --only {cid} --warmup 2 --iters 3 --rounds 1 >/tmp/{tag}.log 2>&1 || true
+OPDIR=$(find {rprof} -maxdepth 3 -type d -name "OPPROF_*" | head -n 1)
+if [ -z "$OPDIR" ]; then
+  echo "ERR_NO_OPPROF" >&2
+  tail -n 30 /tmp/{tag}.log >&2 || true
+  rm -rf {rprof} /tmp/{tag}.log
+  exit 2
+fi
+tar -czf - -C "$OPDIR" .
+rm -rf {rprof} /tmp/{tag}.log
+"""
+    p = subprocess.run(["ssh", "-o", "BatchMode=yes", host, "bash -s"], input=script.encode("utf-8"), capture_output=True, timeout=180)
+    if p.returncode != 0 or not p.stdout:
+        print(json.dumps({"ok": False, "error": p.stderr.decode("utf-8", "ignore")[-600:]}, ensure_ascii=False))
+        sys.exit(0)
+    tar_path = ltmp / "opprof.tar.gz"
+    tar_path.write_bytes(p.stdout)
+    out_dir = ltmp / "OPPROF_capture"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "-xzf", str(tar_path), "-C", str(out_dir)], check=True)
+    svc = AscendRAGService()
+    rep = svc.analyze_msprof(operator=op, case_name=f"case_{cid}", msprof_path=str(out_dir), save_report=False, attach_rag_evidence=False)
+    print(json.dumps({
+        "ok": True,
+        "case_id": cid,
+        "op_basic": rep.get("op_basic_info"),
+        "pipeline_metrics": rep.get("pipeline_metrics"),
+        "roofline": rep.get("roofline"),
+        "diagnosis": rep.get("diagnosis"),
+        "alerts": rep.get("alerts"),
+    }, ensure_ascii=False, indent=2))
+finally:
+    shutil.rmtree(ltmp, ignore_errors=True)
+`;
+      try {
+        const res = execFileSync(RAG_PYTHON, ["-c", helperPy], { encoding: "utf-8", timeout: 200000 });
+        return { content: [{ type: "text", text: res.trim() }], details: {} };
+      } catch (err: any) {
+        return { content: [{ type: "text", text: `ascend_nb_msprof failed: ${String(err?.stderr || err?.message || err).slice(0, 600)}` }], details: {} };
+      }
+    },
+  });
+
+  // 7c. Native Atomic Tool #5: `ascend_parallel_evolve` (In-Pi Dual-Model Parallel MAP-Elites Worktree Fork & Winner Apply)
+  pi.registerTool({
+    name: "ascend_parallel_evolve",
+    label: "Ascend Dual-Model Parallel MAP-Elites",
+    description:
+      "Spawn 2 heterogeneous thinking=max Pi workers (default: Official DeepSeek V4.1 Flash + work2api MiniMax-M4/Kimi) " +
+      "in parallel isolated git worktrees on a stalled Niche, evaluate BOTH on nb (Stage 0-2), apply the strictly faster valid patch " +
+      "into the current repo working tree, and record losers to RAG Tabu Memory.",
+    parameters: Type.Object({
+      niche: Type.String({ description: "Stalled Niche name (e.g. micro_launch_and_small_tile, cold_l2_hbm_bound, schMode_4)" }),
+      target_cases: Type.String({ description: "Comma-separated target case IDs (e.g. '31,32,33' or '0,1,2,3,4')" }),
+      hint: Type.Optional(Type.String({ description: "Specific ISA/msprof bottleneck clue to hand both parallel islands" })),
+      models: Type.Optional(
+        Type.Array(Type.String(), {
+          description: "2 Pi --model specs (default: ['cc-switch-deep-seek/deepseek-flash', 'work2api/workbuddy/minimax-m4'])",
+        })
+      ),
+      remote_eval_dir: Type.Optional(Type.String()),
+      remote_host: Type.Optional(Type.String()),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const cwd = ctx.cwd || process.cwd();
+      const host = params.remote_host || DEFAULT_REMOTE_HOST;
+      const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
+      const models = (params.models && params.models.length >= 2)
+        ? params.models.slice(0, 2)
+        : ["cc-switch-deep-seek/deepseek-flash", "work2api/workbuddy/minimax-m4"];
+
+      const helperPy = `
+import concurrent.futures, json, shlex, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(path.join(RAG_ROOT, "src"))})
+from ascend_rag.ast_auditor import audit_ascendc_kernel
+from ascend_rag.service import AscendRAGService
+
+repo = Path(${JSON.stringify(cwd)})
+niche = ${JSON.stringify(params.niche)}
+only_cases = ${JSON.stringify(params.target_cases)}
+hint = ${JSON.stringify(params.hint || "")}
+models = ${JSON.stringify(models)}
+host = ${JSON.stringify(host)}
+rdir = ${JSON.stringify(rdir)}
+wl = ${JSON.stringify(WHITELIST_7_SUFFIXES)}
+wl_set = set(wl)
+
+def run_island(idx, model_spec):
+    wt = Path(tempfile.mkdtemp(prefix=f"pi_evo_i{idx}_"))
+    br = f"pi-evo-i{idx}-{int(time.time())}"
+    subprocess.run(["git", "worktree", "add", "-b", br, str(wt), "HEAD"], cwd=str(repo), check=True, capture_output=True)
+    prompt = (
+        f"[MAP-Elites Parallel Island {idx+1} | Model={model_spec} | Niche={niche} | Cases={only_cases}]\\n"
+        f"Bottleneck clue: {hint or 'Inspect ISA/tiling for this niche.'}\\n"
+        f"Rules: Edit ONLY within the 7 whitelisted files ({wl}). Make ONE bold structural/microarchitectural improvement "
+        f"for cases {only_cases}. Run audit_ascendc_kernel on edited kernel files. Do NOT run remote eval yourself — just apply the clean patch and summarize your hypothesis in 2 lines."
+    )
+    res = {"island": idx + 1, "model": model_spec, "wt": str(wt), "branch": br, "ok": False, "changed": [], "reason": ""}
+    try:
+        cp = subprocess.run(
+            ["pi", "-p", "--no-session", "--mode", "json", "--model", model_spec, "--thinking", "max", prompt],
+            cwd=str(wt), text=True, capture_output=True, timeout=300
+        )
+        st = subprocess.check_output(["git", "status", "--porcelain"], cwd=str(wt), text=True)
+        changed = [l[3:].strip().split(" -> ")[-1].strip('"') for l in st.splitlines() if len(l) >= 4 and not l[3:].strip().startswith(".opt_")]
+        illegal = [f for f in changed if f not in wl_set]
+        if illegal:
+            res["reason"] = f"WHITELIST_VIOLATION: {illegal}"
+        elif not changed:
+            res["reason"] = f"NO_EDITS (rc={cp.returncode})"
+        else:
+            crit = []
+            for rel in changed:
+                fp = wt / rel
+                if fp.is_file() and rel.startswith("op_kernel/") and fp.suffix.lower() in {".cpp", ".h", ".hpp"}:
+                    rep = audit_ascendc_kernel(str(fp))
+                    for f in rep.get("findings", []):
+                        if f.get("severity") in {"CRITICAL", "ERROR"}:
+                            crit.append(f"{rel}:L{f['line']} {f['message']}")
+            if crit:
+                res["reason"] = "STATIC_AUDIT_BLOCK: " + " | ".join(crit[:3])
+            else:
+                res["ok"] = True
+                res["changed"] = changed
+    except Exception as exc:
+        res["reason"] = str(exc)[:300]
+    return res
+
+# Run both heterogeneous islands in parallel!
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+    futs = [ex.submit(run_island, i, m) for i, m in enumerate(models)]
+    islands = [f.result() for f in futs]
+
+# Score valid islands sequentially on nb (single 910B4 hardware!)
+evaluated = []
+svc = AscendRAGService()
+try:
+    for isl in islands:
+        if not isl["ok"]:
+            evaluated.append({**isl, "sum_us": None, "status": "REJECT_STAGE0"})
+            continue
+        wt = Path(isl["wt"])
+        present = [rel for rel in wl if (wt / rel).is_file()]
+        tar_files = " ".join(shlex.quote(f) for f in present)
+        sync_cmd = f"tar -czf - -C {shlex.quote(str(wt))} {tar_files} | ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(f'mkdir -p {rdir}/code && tar -xzf - -C {rdir}/code')}"
+        subprocess.run(["bash", "-lc", sync_cmd], check=True, capture_output=True, timeout=45)
+        out_json = f"/tmp/pi_pevo_{isl['island']}_{int(time.time())}.json"
+        script = f"set -euo pipefail\\nexport PATH=\\"/opt/venv/bin:/usr/local/bin:$PATH\\"\\ncd {rdir}\\nsource env.sh\\npython3 harness/check_submit.py\\npython3 harness/judge_npu.py --build --only {only_cases} --out-json {out_json}\\necho ===J===\\ncat {out_json}\\nrm -f {out_json}\\n"
+        p = subprocess.run(["ssh", "-o", "BatchMode=yes", host, "bash -s"], input=script, text=True, capture_output=True, timeout=300)
+        if "===J===" not in p.stdout:
+            evaluated.append({**isl, "sum_us": None, "status": "ERROR_BUILD_OR_RUN", "reason": p.stderr[-400:]})
+            continue
+        d = json.loads(p.stdout.split("===J===", 1)[1].strip())
+        recs = d.get("result") or d.get("result_list") or []
+        sum_us = sum(float(r["time"]) for r in recs if r.get("time") is not None)
+        evaluated.append({**isl, "status": d.get("status"), "sum_us": round(sum_us, 4) if d.get("status") == "Pass" else None})
+
+    passing = [e for e in evaluated if e.get("status") == "Pass" and e.get("sum_us") is not None]
+    passing.sort(key=lambda x: x["sum_us"])
+    winner = passing[0] if passing else None
+    if winner:
+        wt_win = Path(winner["wt"])
+        for rel in winner["changed"]:
+            shutil.copy2(wt_win / rel, repo / rel)
+    # Record non-winning islands into RAG Tabu memory
+    for e in evaluated:
+        if winner and e["island"] == winner["island"]:
+            continue
+        svc.record_experiment(
+            operator="ConfusionTransposeD",
+            hypothesis=f"[parallel_evolve/{e['model']}/{niche}] cases={only_cases}",
+            status="rolled_back",
+            failure_reason=e.get("reason") or f"Lost parallel race (status={e.get('status')}, sum_us={e.get('sum_us')})",
+            soc="Ascend910B4", cann_version="9.2.1", technique=[niche, "parallel_evolve"],
+        )
+    print(json.dumps({
+        "winner_applied_to_working_tree": (
+            {"island": winner["island"], "model": winner["model"], "sum_us": winner["sum_us"], "changed": winner["changed"]}
+            if winner else None
+        ),
+        "next_step": "Call ascend_nb_eval(mode='compass') then ascend_git_verdict(action='promote'|'rollback') to finalize winner!" if winner else "Both islands failed — inspect reasons.",
+        "all_islands": [{k: e.get(k) for k in ("island", "model", "status", "sum_us", "changed", "reason")} for e in evaluated],
+    }, ensure_ascii=False, indent=2))
+finally:
+    for isl in islands:
+        subprocess.run(["git", "worktree", "remove", "--force", isl["wt"]], cwd=str(repo), capture_output=True)
+        subprocess.run(["git", "branch", "-D", isl["branch"]], cwd=str(repo), capture_output=True)
+`;
+      try {
+        const res = execFileSync(RAG_PYTHON, ["-c", helperPy], { encoding: "utf-8", timeout: 720000 });
+        return { content: [{ type: "text", text: res.trim() }], details: {} };
+      } catch (err: any) {
+        return { content: [{ type: "text", text: `ascend_parallel_evolve failed: ${String(err?.stderr || err?.message || err).slice(0, 600)}` }], details: {} };
+      }
+    },
+  });
+
   // 8. Interactive Slash Commands
+  pi.registerCommand("sprint-evolve", {
+    description: "Run Dual-Model Parallel MAP-Elites Evolution on the current top stalled Niche",
+    handler: async (args) => {
+      const target = args?.trim() || "当前 Top-1 最高梯度 Niche";
+      pi.sendUserMessage(
+        `针对 ${target}，先调 ascend_nb_msprof + inspect_kernel_isa 获取瓶颈线索，再调用 ascend_parallel_evolve 并行拉起 DeepSeek V4.1 Flash 与 MiniMax-M4 两个异构孤岛做结构级变异与择优！`
+      );
+    },
+  });
   pi.registerCommand("sprint-status", {
     description: "Show Ascend 910B4 sprint champion, Top-5 score-gradient targets, stalls, and active model",
     handler: async (_args, ctx) => {

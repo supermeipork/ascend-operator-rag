@@ -140,8 +140,14 @@ def parse_disassembly_metrics(disasm_text: str) -> dict[str, Any]:
 
     _finalize(cur_name, cur_addrs)
 
-    # Sort descending by text_bytes so hot kernels appear first
-    ordered = sorted(funcs.values(), key=lambda x: (-x["text_bytes"], x["symbol"]))
+    # Sort by numeric schMode suffix if present (_0, _1, ..., _11), else descending text_bytes
+    def _sym_sort_key(item: dict[str, Any]) -> tuple[int, int, str]:
+        m = re.search(r"_(\d+)$", item["symbol"])
+        if m:
+            return (0, int(m.group(1)), item["symbol"])
+        return (1, -item["text_bytes"], item["symbol"])
+
+    ordered = sorted(funcs.values(), key=_sym_sort_key)
     total_text = sum(f["text_bytes"] for f in ordered)
     alerts: list[str] = []
     for f in ordered[:16]:
@@ -188,12 +194,22 @@ FILES=""
 if [ -f "$TARGET" ]; then
   FILES="$TARGET"
 elif [ -d "$TARGET" ]; then
-  # Deduplicate identical fatbin .o copies (different hash prefixes, identical byte size) so all schModes fit cleanly
-  FILES=$(find "$TARGET" -maxdepth 8 -type f -name "*.o" ! -path "*/CMakeFiles/*" 2>/dev/null | sort | while read -r f; do
-    sz=$(stat -c '%s' "$f" 2>/dev/null || wc -c < "$f")
-    base=$(basename "$f" | sed -E 's/_[0-9a-f]{16,}\.o$/.o/')
-    echo "$base:$sz $f"
-  done | awk '!seen[$1]++ {{print $2}}' | head -n 6)
+  # Deduplicate identical-size fatbin .o copies per directory so all schMode_0..11 appear cleanly once
+  FILES=$(find "$TARGET" -maxdepth 8 -type f -name "*.o" ! -path "*/CMakeFiles/*" 2>/dev/null | sort | python3 -c '
+import os, re, sys
+seen = set()
+out = []
+for line in sys.stdin:
+    p = line.strip()
+    if not p or not os.path.isfile(p): continue
+    sz = os.path.getsize(p)
+    base = re.sub(r"_[0-9a-fA-F]{{16,}}\\.o$", ".o", os.path.basename(p))
+    key = (os.path.dirname(p), base, sz)
+    if key not in seen:
+        seen.add(key)
+        out.append(p)
+print("\\n".join(out[:6]))
+')
 fi
 if [ -z "$FILES" ]; then
   echo "ERR_NO_OBJ: $TARGET" >&2
@@ -489,6 +505,9 @@ def rank_compass_headroom(
     saturated_ids = [a["case_id"] for a in analyzed if a["niche"] == "saturated_do_not_touch"]
     total_score = sum(a["case_score"] for a in analyzed) / n_cases
     total_recoverable = sum(a["recoverable_total_pts"] for a in analyzed)
+    total_excess_us = sum(float(a.get("headroom_us") or 0.0) for a in analyzed)
+    total_excess_cycles = int(round(total_excess_us * 1650.0))  # 1650 MHz Ascend 910B4 clock
+    within_5pct = sum(1 for a in analyzed if (a.get("slowdown_x") or 99.0) <= 1.05)
 
     return {
         "overall_status": data.get("status", "Unknown"),
@@ -497,6 +516,12 @@ def rank_compass_headroom(
         "computed_total_score": round(total_score, 4),
         "reported_score": data.get("estimated_total_score") if data.get("estimated_total_score") is not None else data.get("score"),
         "total_recoverable_pts": round(total_recoverable, 3),
+        "optimality_certificate": {
+            "cases_within_5pct_of_physical_floor": f"{within_5pct}/{n_cases}",
+            "total_excess_us_above_floor": round(total_excess_us, 3),
+            "total_excess_cycles_at_1650mhz": total_excess_cycles,
+            "physically_saturated": (total_recoverable <= 1.0 and within_5pct >= int(n_cases * 0.92)),
+        },
         "saturated_cases_count": len(saturated_ids),
         "saturated_case_ids": saturated_ids,
         "niche_summary": dict(
@@ -704,6 +729,40 @@ def solve_ub_schedule(
             ids.append(eid % max_event_ids)
         event_allocations.append({"buffer": b["name"], "hard_event": key, "event_ids": ids})
 
+    # 5b. 2D Stride-Aware Bank-Group Check (e.g. 16-row TransDataTo5HD / GatherMask UB row strides)
+    stride_checks: list[dict[str, Any]] = []
+    for b in buffers:
+        rs = b.get("row_stride_bytes")
+        if rs is None:
+            continue
+        rs_i = int(rs)
+        rows = int(b.get("rows", 16))
+        rem = rs_i % bank_group_cycle
+        # When row_stride_bytes is a multiple of 512B (or 256B with >=2 rows hitting same bank group),
+        # adjacent rows in 16-row TransDataTo5HD collide on the exact same UB bank group!
+        if rem == 0 or (rows >= 8 and rem in {0, 256}):
+            safe_stride = rs_i + 32  # +32B (1 bank group shift) breaks 16-row diagonal conflict cleanly
+            if (safe_stride % bank_group_cycle) == 0:
+                safe_stride += 32
+            stride_checks.append({
+                "buffer": b["name"],
+                "row_stride_bytes": rs_i,
+                "rows": rows,
+                "stride_mod512": rem,
+                "conflict": True,
+                "recommended_padded_stride_bytes": safe_stride,
+                "reason": f"16-row stride {rs_i}B (mod512={rem}B) aliases UB bank groups across rows; pad row stride to {safe_stride}B (+{safe_stride - rs_i}B).",
+            })
+        else:
+            stride_checks.append({
+                "buffer": b["name"],
+                "row_stride_bytes": rs_i,
+                "rows": rows,
+                "stride_mod512": rem,
+                "conflict": False,
+                "recommended_padded_stride_bytes": rs_i,
+            })
+
     # 6. Emit ready-to-paste AscendC constexpr offsets
     cpp_lines = [
         f"// Auto-solved 910B4 UB layout: peak {peak_ub:,} / {ub_limit_bytes:,} B ({peak_ub/ub_limit_bytes*100:.1f}%), 512B Bank-Group verified"
@@ -713,6 +772,12 @@ def solve_ub_schedule(
         cpp_lines.append(
             f"constexpr uint32_t UB_OFF_{cname} = {p['offset']}U; // size={p['size_bytes']}B, mod512={p['mod512']}B"
         )
+    for sc in stride_checks:
+        if sc["conflict"]:
+            cname = re.sub(r"[^A-Za-z0-9_]", "_", sc["buffer"]).upper()
+            cpp_lines.append(
+                f"constexpr uint32_t UB_STRIDE_{cname} = {sc['recommended_padded_stride_bytes']}U; // padded from {sc['row_stride_bytes']}B to eliminate 16-row Bank-Group aliasing"
+            )
 
     return {
         "feasible": True,
@@ -722,6 +787,7 @@ def solve_ub_schedule(
         "free_ub_bytes": ub_limit_bytes - peak_ub,
         "placements": placed,
         "bank_group_certificate": bank_checks,
+        "row_stride_2d_certificate": stride_checks,
         "event_id_allocations": event_allocations,
         "warnings": odd_cycle_warnings + event_overflow_warnings,
         "ascendc_constexpr_snippet": "\n".join(cpp_lines),
