@@ -151,9 +151,13 @@ def parse_disassembly_metrics(disasm_text: str) -> dict[str, Any]:
     total_text = sum(f["text_bytes"] for f in ordered)
     alerts: list[str] = []
     for f in ordered[:16]:
-        if f["stack_frame_bytes"] > 0:
+        # Live-verified on CANN 9.2.1 Probe 1 (empty `return;` kernel): BiSheng always emits a 1936B X29/X30 ABI base frame.
+        # Real user stack frame is strictly the excess above 1936B (or any non-zero SP frame when ABI base is absent).
+        user_stack = max(0, f["stack_frame_bytes"] - 1936) if f["stack_frame_bytes"] >= 1936 else f["stack_frame_bytes"]
+        f["user_stack_bytes"] = user_stack
+        if user_stack > 0 or f["sp_spill_ops"] > 10:
             alerts.append(
-                f"{f['symbol']}: non-zero stack frame ({f['stack_frame_bytes']} B, spills={f['sp_spill_ops']}) — destroys micro-kernel launch latency!"
+                f"{f['symbol']}: real user stack={user_stack} B (raw ABI+user={f['stack_frame_bytes']} B, spills={f['sp_spill_ops']}) — destroys micro-kernel latency!"
             )
         if f["pipe_barrier_all_ops"] > 0:
             alerts.append(
@@ -473,7 +477,9 @@ def rank_compass_headroom(
             "visible": bool(r.get("visible", cid < 5)),
             "status": status,
             "time_us": round(t_f, 4),
+            "raw_time_us": round(float(r.get("raw_time_us")), 4) if r.get("raw_time_us") is not None else round(t_f, 4),
             "tbest_us": round(tb_f, 4),
+            "block_num": r.get("block_num"),
             "slowdown_x": round(ratio, 3),
             "headroom_us": round(max(0.0, t_f - tb_f), 4),
             "case_score": round(c_score, 2),
@@ -509,6 +515,24 @@ def rank_compass_headroom(
     total_excess_cycles = int(round(total_excess_us * 1650.0))  # 1650 MHz Ascend 910B4 clock
     within_5pct = sum(1 for a in analyzed if (a.get("slowdown_x") or 99.0) <= 1.05)
 
+    # Live-verified CANN 9.2.1 AIV_ONLY empty `return;` kernel floor = 1.007 us (STARS 0.544 us + AIV ABI 0.463 us).
+    EMPTY_KERNEL_FLOOR_RAW_US = 1.007
+    near_empty_ids = [
+        a["case_id"]
+        for a in analyzed
+        if a.get("status") == "Pass" and (a.get("raw_time_us") or a.get("time_us") or 99.0) <= 1.15
+    ]
+    real_headroom_cases = sorted(
+        [
+            a for a in analyzed
+            if a.get("status") == "Pass"
+            and a.get("tbest_us") is not None
+            and a["tbest_us"] <= 4.0
+            and ((a.get("raw_time_us") or a.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US) >= 0.30
+        ],
+        key=lambda x: -((x.get("raw_time_us") or x.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US),
+    )
+
     return {
         "overall_status": data.get("status", "Unknown"),
         "pass_count": data.get("pass_count", sum(1 for a in analyzed if a["status"] == "Pass")),
@@ -518,6 +542,17 @@ def rank_compass_headroom(
         "total_recoverable_pts": round(total_recoverable, 3),
         "optimality_certificate": {
             "cases_within_5pct_of_physical_floor": f"{within_5pct}/{n_cases}",
+            "cases_near_empty_kernel_floor_1_01us": f"{len(near_empty_ids)}/{n_cases}",
+            "empty_kernel_floor_raw_us": EMPTY_KERNEL_FLOOR_RAW_US,
+            "top_real_excess_above_empty_floor": [
+                {
+                    "case_id": x["case_id"],
+                    "raw_us": x.get("raw_time_us", x.get("time_us")),
+                    "excess_above_empty_us": round((x.get("raw_time_us") or x.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US, 3),
+                    "block_num": x.get("block_num"),
+                }
+                for x in real_headroom_cases[:10]
+            ],
             "total_excess_us_above_floor": round(total_excess_us, 3),
             "total_excess_cycles_at_1650mhz": total_excess_cycles,
             "physically_saturated": (total_recoverable <= 1.0 and within_5pct >= int(n_cases * 0.92)),
