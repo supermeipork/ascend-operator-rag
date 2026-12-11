@@ -388,6 +388,7 @@ def rank_compass_headroom(
     tbest_json_or_path: str | None = None,
     remote_host: str | None = "nb",
     top_k: int = 12,
+    empty_floor_us: float = 0.99,
 ) -> dict[str, Any]:
     """Compute exact marginal score gradients (dScore/d(-t_i)) and Niche clustering from judge_npu.py JSON."""
     data = _load_json_maybe_remote(compass_json_or_path, remote_host=remote_host)
@@ -515,22 +516,128 @@ def rank_compass_headroom(
     total_excess_cycles = int(round(total_excess_us * 1650.0))  # 1650 MHz Ascend 910B4 clock
     within_5pct = sum(1 for a in analyzed if (a.get("slowdown_x") or 99.0) <= 1.05)
 
-    # Live-verified CANN 9.2.1 AIV_ONLY empty `return;` kernel floor = 1.007 us (STARS 0.544 us + AIV ABI 0.463 us).
-    EMPTY_KERNEL_FLOOR_RAW_US = 1.007
+    # Live-verified CANN 9.2.1 AIV_ONLY empty `return;` kernel floor (~0.99 us: STARS 0.526 us + AIV ABI 0.461 us).
+    EMPTY_KERNEL_FLOOR_RAW_US = float(empty_floor_us)
+
+    # Estimate platform offset (e.g. +2.58 us in calibrated compass JSON; 0.0 in raw JSON)
+    offsets = [
+        float(a["time_us"]) - float(a["raw_time_us"])
+        for a in analyzed
+        if a.get("time_us") is not None and a.get("raw_time_us") is not None
+    ]
+    plat_offset_est = sorted(offsets)[len(offsets) // 2] if offsets else 0.0
+
+    # Compute exact ceiling if EVERY small/med case hits EMPTY_KERNEL_FLOOR_RAW_US + plat_offset_est and large cases hit tbest
+    ceiling_scores: list[float] = []
+    harvestable_pts_by_case: dict[int, float] = {}
+    for a in analyzed:
+        tb = a.get("tbest_us")
+        t_cur = a.get("time_us")
+        raw_cur = a.get("raw_time_us") if a.get("raw_time_us") is not None else t_cur
+        if tb is None or t_cur is None or raw_cur is None or a.get("status") != "Pass":
+            ceiling_scores.append(100.0)
+            harvestable_pts_by_case[a["case_id"]] = float(a.get("recoverable_total_pts") or 0.0)
+            continue
+        if tb <= 4.5:
+            floor_t = min(float(t_cur), EMPTY_KERNEL_FLOOR_RAW_US + plat_offset_est)
+            c_ceil = score_case_100(floor_t, float(tb))
+        else:
+            c_ceil = 100.0
+        ceiling_scores.append(c_ceil)
+        harvestable_pts_by_case[a["case_id"]] = max(0.0, (c_ceil - float(a.get("case_score") or 0.0)) / n_cases)
+
+    max_physical_score = sum(ceiling_scores) / n_cases
+    total_harvestable_pts = sum(harvestable_pts_by_case.values())
+    floor_gap_pts = max(0.0, 100.0 - max_physical_score)
+
     near_empty_ids = [
         a["case_id"]
         for a in analyzed
-        if a.get("status") == "Pass" and (a.get("raw_time_us") or a.get("time_us") or 99.0) <= 1.15
+        if a.get("status") == "Pass" and (a.get("raw_time_us") or a.get("time_us") or 99.0) <= (EMPTY_KERNEL_FLOOR_RAW_US + 0.16)
     ]
+    within_half_us_of_floor = [
+        a["case_id"]
+        for a in analyzed
+        if a.get("status") == "Pass"
+        and a.get("tbest_us") is not None
+        and a["tbest_us"] <= 4.5
+        and (a.get("raw_time_us") or a.get("time_us") or 99.0) <= (EMPTY_KERNEL_FLOOR_RAW_US + 0.55)
+        and (a.get("case_score") or 100.0) < 95.0
+    ]
+    common_mode_floor_detected = (len(within_half_us_of_floor) >= max(1, int(n_cases * 0.40)))
+
     real_headroom_cases = sorted(
         [
             a for a in analyzed
             if a.get("status") == "Pass"
             and a.get("tbest_us") is not None
-            and a["tbest_us"] <= 4.0
-            and ((a.get("raw_time_us") or a.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US) >= 0.30
+            and a["tbest_us"] <= 4.5
+            and ((a.get("raw_time_us") or a.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US) >= 0.25
         ],
         key=lambda x: -((x.get("raw_time_us") or x.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US),
+    )
+
+    # Root-Cause Physical Clusters for Batch Harvest (attack entire cluster per compile cycle!)
+    cluster_mc = [
+        x for x in real_headroom_cases
+        if (x.get("block_num") is not None and int(x["block_num"]) > 1)
+    ]
+    cluster_scalar = [
+        x for x in real_headroom_cases
+        if (x.get("block_num") is None or int(x["block_num"]) <= 1)
+    ]
+    cluster_hbm = [
+        a for a in analyzed
+        if a.get("status") == "Pass"
+        and a.get("tbest_us") is not None
+        and a["tbest_us"] > 4.5
+        and (a.get("case_score") or 0.0) < 97.5
+    ]
+
+    def _summarize_cluster(name: str, cases: list[dict[str, Any]], strategy: str) -> dict[str, Any]:
+        ids = [c["case_id"] for c in cases]
+        harv = round(sum(harvestable_pts_by_case.get(c["case_id"], 0.0) for c in cases), 3)
+        rec = round(sum(float(c.get("recoverable_total_pts") or 0.0) for c in cases), 3)
+        ex_us = round(
+            sum(max(0.0, (c.get("raw_time_us") or c.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US) for c in cases),
+            3,
+        )
+        return {
+            "cluster": name,
+            "case_count": len(ids),
+            "case_ids": ids,
+            "only_cases_arg": ",".join(str(i) for i in ids),
+            "harvestable_pts_above_floor": harv,
+            "raw_recoverable_pts_vs_tbest": rec,
+            "total_excess_us": ex_us,
+            "recommended_attack": strategy,
+        }
+
+    cluster_action_plan = [
+        c for c in [
+            _summarize_cluster(
+                "cluster_multicore_backfire",
+                cluster_mc,
+                "Collapse small/medium tensors (<=64KB) from blk=2..8 to blk=1 single-core vectorized UB path (eliminates +0.4~0.6us STARS fanout overhead); sweep blk=1 vs 2 via ascend_nb_sweep.",
+            ),
+            _summarize_cluster(
+                "cluster_scalar_micro_excess",
+                cluster_scalar,
+                "Replace scalar UB permutation loops (msprof scalar_ratio 47%-73%) with Vector Gather / GatherMask / 16x16 VNCHWCONV + remove dead trailing MTE3_MTE2 sync in micro kernels.",
+            ),
+            _summarize_cluster(
+                "cluster_hbm_large",
+                cluster_hbm,
+                "Optimize 40-AIV load balance, 512B Bank-Group +256B UB stride, HBM coalesced bursts, and split bloated ROT schMode_4 (13.2KiB / 743 spills) to push Cold-L2 HBM >= 85% of 1,088 GB/s.",
+            ),
+        ]
+        if c["case_count"] > 0
+    ]
+    cluster_action_plan.sort(key=lambda c: (-c["harvestable_pts_above_floor"], -c["total_excess_us"]))
+
+    total_real_excess_micro_us = round(
+        sum(max(0.0, (x.get("raw_time_us") or x.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US) for x in real_headroom_cases),
+        3,
     )
 
     return {
@@ -540,10 +647,17 @@ def rank_compass_headroom(
         "computed_total_score": round(total_score, 4),
         "reported_score": data.get("estimated_total_score") if data.get("estimated_total_score") is not None else data.get("score"),
         "total_recoverable_pts": round(total_recoverable, 3),
+        "common_mode_floor_detected": common_mode_floor_detected,
+        "cluster_action_plan": cluster_action_plan,
         "optimality_certificate": {
             "cases_within_5pct_of_physical_floor": f"{within_5pct}/{n_cases}",
             "cases_near_empty_kernel_floor_1_01us": f"{len(near_empty_ids)}/{n_cases}",
             "empty_kernel_floor_raw_us": EMPTY_KERNEL_FLOOR_RAW_US,
+            "estimated_plat_offset_us": round(plat_offset_est, 3),
+            "max_physical_score_at_empty_floor": round(max_physical_score, 3),
+            "harvestable_pts_above_empty_floor": round(total_harvestable_pts, 3),
+            "unbreakable_floor_gap_pts_below_100": round(floor_gap_pts, 3),
+            "total_real_excess_micro_us": total_real_excess_micro_us,
             "top_real_excess_above_empty_floor": [
                 {
                     "case_id": x["case_id"],
@@ -555,7 +669,10 @@ def rank_compass_headroom(
             ],
             "total_excess_us_above_floor": round(total_excess_us, 3),
             "total_excess_cycles_at_1650mhz": total_excess_cycles,
-            "physically_saturated": (total_recoverable <= 1.0 and within_5pct >= int(n_cases * 0.92)),
+            "physically_saturated": (
+                (total_recoverable <= 1.0 and within_5pct >= int(n_cases * 0.92))
+                or (total_harvestable_pts <= 0.8 and total_real_excess_micro_us <= 1.5 and len(cluster_hbm) == 0)
+            ),
         },
         "saturated_cases_count": len(saturated_ids),
         "saturated_case_ids": saturated_ids,

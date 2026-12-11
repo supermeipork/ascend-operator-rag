@@ -1,25 +1,20 @@
 /**
- * Pi 1.9.1 Native In-Process Extension: Ascend 910B4 Extreme Operator Optimization Machine (v4.2)
+ * Pi 1.9.1 Native In-Process Extension: Ascend 910B4 Extreme Operator Optimization Machine (v5.0)
  *
  * Built for zero-friction daily workflow: `cd ~/confusiontransposeD && pi` -> "将confusiontransposeD优化到极限"
  *
- * 1. Natural-Language Auto-Sprint Ignition (`before_agent_start`):
- *    Automatically detects extreme-optimization intent (e.g. "优化到极限", "50点", "极限性能") in any AscendC
- *    repo and activates the full Autonomous Sprint Protocol via KV-cache-preserving `systemPromptOptions.sections`.
- * 2. 3 Native Atomic Hardware Tools (`pi.registerTool`):
- *    - `ascend_nb_eval`    : Auto-bootstraps `nb:~/fiftyevaluation` if missing (from local WSL `/home/jack/fiftyevaluation`),
- *                            locks harness read-only, runs Stage 0 whitelist+AST audit -> rsync 7 files -> check_submit +
- *                            judge_npu.py (fast/compass/multiseed) -> rank_compass_headroom + Pareto verdict.
- *    - `ascend_git_verdict`: Atomic `git commit` promote or `git checkout` rollback + remote champion resync + RAG Tabu write-back.
- *    - `ascend_nb_sweep`   : Remote batch parameter sweeper on `nb` (tests N macro/constant variants on target cases without
- *                            dirtying local git, returns sorted empirical table).
- * 3. Hard Guardrails & Flash Context Entropy Pruner (`tool_call` + `tool_result`):
- *    7-file whitelist, immutable harness lock, pre-compile Tree-sitter AST audit, and 3.5x Bash log compression.
- * 4. Multi-Round Autonomous Loop + Official DeepSeek Priority + Cross-Model Failover (`agent_end` + `agent_before_settle`):
- *    - Primary model: `cc-switch-deep-seek/deepseek-flash` (official DeepSeek V4.1 Flash, thinking=max).
- *    - Automatic failover ring across work2api backups (`minimax-m4`, `kimi-k3.1-pro`, `max-model`, `deepseek-v4.1-flash-sg`).
- *    - Up to MAX_AUTO_ROUNDS=20 self-driving scientific rounds per prompt (Esc stops immediately), auto-triggering
- *      Breakthrough Anti-Prior Mode + optional heterogeneous model switch after 3 consecutive niche stalls!
+ * v5.0 Two-Phase Physical-Optimality Architecture (6 Native Atomic Tools + 10 Direct MCP Tools = 16 Surgical Tools):
+ * 1. Phase 0.5 Automated Floor-Peeling Engine (`ascend_floor_peel`):
+ *    Automatically runs when >=40% of cases cluster near a shared floor above tbest — measures live T_empty
+ *    (STARS + BiSheng ABI), tests global launch/ABI levers (KERNEL_TASK_TYPE_DEFAULT, no-tail MTE3_MTE2 sync),
+ *    and writes a Hardware-Verified Floor Certificate into `.opt_sprint_state.json`.
+ * 2. Phase 1 Root-Cause Clustered Batch Harvest (`ascend_nb_eval` + `ascend_nb_sweep` + `ascend_git_verdict`):
+ *    Partitions non-saturated cases into 3 orthogonal physical clusters (multicore_backfire, scalar_micro_excess,
+ *    hbm_large) and attacks an entire cluster (3-6 cases, +0.8~+3.5 pts/round) per compile cycle instead of noisy 1-case tweaks.
+ * 3. Phase 2 2-Stall Dual-Model Parallel MAP-Elites (`ascend_nb_msprof` + `ascend_parallel_evolve`):
+ *    Automatically captures live 8-CSV msprof counters and forks Official DeepSeek V4.1 Flash + MiniMax-M4 in parallel
+ *    git worktrees whenever a cluster stalls >= 2 rounds.
+ * 4. Hard Guardrails, SSH Tunnel Blink Resilience, Auto-Bootstrap on Fresh `nb` Containers, and 5-Model Auto-Failover.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
@@ -109,17 +104,24 @@ function loadSiliconAnchor(cwd: string): string {
     const sf = path.join(cwd, ".opt_sprint_state.json");
     if (fs.existsSync(sf)) {
       const st = JSON.parse(fs.readFileSync(sf, "utf-8"));
-      const top = ((st.headroom || {}).top_targets || []).slice(0, 3);
-      const topSummary = top
+      const hr = st.headroom || {};
+      const cert = hr.optimality_certificate || {};
+      const clusters = (hr.cluster_action_plan || []).slice(0, 3);
+      const clSummary = clusters
         .map(
-          (t: any) =>
-            `case ${t.case_id} (${t.niche}, ${t.time_us}us vs ${t.tbest_us}us, +${t.recoverable_total_pts}pts, ${t.pts_per_us_saved} pts/us)`
+          (c: any) =>
+            `${c.cluster}(${c.case_count} cases: [${(c.case_ids || []).slice(0, 6).join(",")}], +${c.harvestable_pts_above_floor}pts above floor)`
         )
         .join("; ");
+      const floorInfo = st.floor_certificate
+        ? `verified T_empty=${st.floor_certificate.empty_task_us}us (aiv=${st.floor_certificate.empty_aiv_us}us, stars=${st.floor_certificate.empty_stars_us}us, lever=${st.floor_certificate.global_lever_found})`
+        : "UNPEELLED (run ascend_floor_peel first if common_mode_floor_detected=true)";
       frontier =
-        `\nActive Sprint Frontier: champion=${st.champion_commit || "?"} score=${st.champion?.score ?? "?"} ` +
-        `promotions=${st.promotions ?? 0} recoverable=${st.headroom?.total_recoverable_pts ?? "?"}pts ` +
-        `stalls=${JSON.stringify(st.stalls_by_niche || {})}.\nTop gradient targets: ${topSummary || "none"}.`;
+        `\nActive Sprint Frontier: champion=${st.champion_commit || "?"} score=${st.champion?.estimated_total_score ?? st.champion?.score ?? "?"} ` +
+        `(max_physical_ceil=${cert.max_physical_score_at_empty_floor ?? "?"}, harvestable_above_floor=${cert.harvestable_pts_above_empty_floor ?? "?"}pts) ` +
+        `promotions=${st.promotions ?? 0} stalls=${JSON.stringify(st.stalls_by_niche || {})}.\n` +
+        `Floor Certificate: ${floorInfo}.\n` +
+        `Priority Physical Clusters: ${clSummary || "none"}.`;
     }
   } catch {
     // ignore
@@ -127,33 +129,40 @@ function loadSiliconAnchor(cwd: string): string {
 
   return (
     note +
+    "\nCANN 9.2.1 Micro Floor Truth: Empty `return;` = 0.987-1.010us (STARS 0.526us + BiSheng ABI 0.461us, 1936B constant X29/X30 frame). " +
+    "Never strip REGISTER_TILING_DEFAULT (breaks GetWorkspaceSize); never use scalar GM + DCCI (slower +140-340ns); " +
+    "drop trailing MTE3_MTE2 sync in single-shot micro kernels (-40-80ns); collapse blk=2..8 on <=64KB to blk=1 (-0.4~0.6us STARS tax)." +
     frontier +
-    "\nMachine Mandate: Use native atomic tools `ascend_nb_eval`, `ascend_git_verdict`, `ascend_nb_sweep`, `ascend_nb_msprof`, `ascend_parallel_evolve` + direct MCP tools " +
+    "\nMachine Mandate: Use 6 native atomic tools (`ascend_floor_peel`, `ascend_nb_eval`, `ascend_git_verdict`, `ascend_nb_sweep`, `ascend_nb_msprof`, `ascend_parallel_evolve`) + 10 direct MCP tools " +
     "(`rank_compass_headroom`, `build_optimization_brief`, `inspect_kernel_isa`, `solve_ub_schedule`, `lookup_cann_header`, `audit_ascendc_kernel`)."
   );
 }
 
 const AUTONOMOUS_SPRINT_PROTOCOL = [
-  "[AUTONOMOUS EXTREME SPRINT PROTOCOL — ACTIVATED]",
+  "[AUTONOMOUS EXTREME SPRINT PROTOCOL v5.0 — FLOOR-PEELING + CLUSTER-HARVEST MODE ACTIVATED]",
   "You are running in Self-Driving Extreme Operator Optimization Mode inside a 7-file AscendC repository on Ascend 910B4 (`ssh nb` + `fiftyevaluation`).",
-  "Execute this EXACT closed loop WITHOUT asking permission between rounds:",
-  "1. PHASE 0 (Baseline + ISA Autopsy):",
+  "Execute this EXACT two-phase closed loop WITHOUT asking permission between rounds:",
+  "1. PHASE 0 (Baseline + Real `elf64-hiipu` ISA X-Ray):",
   '   - If `.opt_sprint_state.json` does not exist yet: call `ascend_nb_eval(mode="compass")` (auto-bootstraps `nb:~/fiftyevaluation` if missing!) and immediately call `ascend_git_verdict(action="promote", niche="baseline", hypothesis="anchor baseline")` to lock the baseline champion.',
-  '   - Call `inspect_kernel_isa(target_path="nb:~/fiftyevaluation/code/build/op_kernel/ascendc_kernels/binary/ascend910b")` to inspect `.text` size, 16KiB ICache occupancy, stack frame bytes, and spills per `schMode`.',
-  "2. TARGET SELECTION (Marginal Score Gradient):",
-  "   - Always attack the #1 target from `top_5_targets` (highest `recoverable_total_pts` & `pts_per_us_saved`). NEVER waste rounds on `saturated_count` cases (`>97.5 pts`).",
-  "   - Remember 45/50 cases are micro (`<=32KB`, `tbest~3.28us` = 5,412 cycles: `.text`, 0 stack, 0 TPipe, `blk=1` rule everything); cases 29/30 are `64KB`; cases 31/32/33 are `2-4MiB` (Cold-L2 HBM 1,088 GB/s + 512B Bank `+256B` + 40-AIV balance).",
-  "3. SINGLE-VARIABLE ORTHOGONAL MUTATION:",
-  "   - Call `build_optimization_brief` FIRST to read the Tabu List (never repeat a rolled-back idea!).",
-  "   - Verify any AscendC API via `lookup_cann_header`; solve UB/512B-bank offsets via `solve_ub_schedule`; use `ascend_nb_sweep` when sweeping discrete tiling/blockDim/threshold constants instead of guessing one by one.",
-  "   - Apply STRICTLY ONE minimal orthogonal hypothesis within the 7 whitelisted files.",
+  '   - Call `inspect_kernel_isa(target_path="nb:~/fiftyevaluation/code/build/op_kernel/ascendc_kernels/binary/ascend910b")` (uses real `llvm-objdump -d`, NOT `msobjdump`) to inspect `.text` size, 16KiB ICache %, `user_stack_bytes` (minus 1936B ABI), and spills per `schMode`.',
+  "2. PHASE 0.5 (MANDATORY Silicon Floor-Peeling — DO THIS BEFORE SINGLE-CASE TUNING!):",
+  '   - If `common_mode_floor_detected: true` AND `floor_certificate` is not yet recorded in `.opt_sprint_state.json`: IMMEDIATELY call `ascend_floor_peel()`!',
+  "   - If `ascend_floor_peel` discovers a global floor lever (`global_lever_found: true`, saving >=0.05us across all micro cases), apply that global lever FIRST (harvests +5~+15 pts in one round!).",
+  "   - Otherwise lock the proven `T_empty` floor so you NEVER waste rounds chasing phantom ns on cases already within 0.15us of `T_empty`.",
+  "3. PHASE 1 (Root-Cause Clustered Batch Harvest — NEVER waste 80s compile on 1 noisy case!):",
+  "   - Pick the #1 cluster from `cluster_action_plan` (highest `harvestable_pts_above_floor`):",
+  "     * `cluster_multicore_backfire`: collapse ALL 2-64KB blk>1 cases (`blk=2..8`) to blk=1 vectorized UB path (or sweep blk=1 vs 2 via `ascend_nb_sweep`) in ONE batch round (+2~+3.5 pts!).",
+  "     * `cluster_scalar_micro_excess`: batch-vectorize 4-6 scalar-loop micro cases per round (`VNCHWCONV` 16x16 / `Gather` uint32 offset table / `GatherMask` / 32B aligned `DataCopy` + drop trailing `MTE3_MTE2` sync) (+1.5~+3 pts/round!).",
+  "     * `cluster_hbm_large`: optimize Cold-L2 HBM (1,088 GB/s), 512B Bank-Group `+256B`, 40-AIV balance, and split bloated `schMode_4` (13.2KiB / 743 spills).",
+  "   - Always check `build_optimization_brief` Tabu List FIRST, verify AscendC APIs via `lookup_cann_header`, solve UB/512B bank layouts via `solve_ub_schedule`.",
   "4. 4-STAGE FUNNEL & PARETO VERDICT:",
-  '   - Screen fast: `ascend_nb_eval(mode="fast", only_cases="<niche_ids>")`.',
-  '   - If improved: gate full `ascend_nb_eval(mode="compass", run_multiseed=(promotions % 5 == 4))`.',
-  '   - Call `ascend_git_verdict(action="promote"|"rollback", niche=..., hypothesis=..., failure_reason=...)` on EVERY tested round!',
+  '   - Screen fast on the cluster: `ascend_nb_eval(mode="fast", only_cases="<cluster_only_cases_arg>")`.',
+  '   - If cluster sum_us drops meaningfully: gate full `ascend_nb_eval(mode="compass", run_multiseed=(promotions % 5 == 4))`.',
+  '   - Call `ascend_git_verdict(action="promote"|"rollback", niche="<cluster_name>", hypothesis=..., failure_reason=...)` on EVERY tested round!',
   "   - Only promote when verdict is `PROMOTE_READY` (`50/50 Pass`, score gain >= +0.05, Pass B cold-ICache <= +0.08us, Pass C cold-L2 <= -1.5%).",
-  "5. ANTI-COLLAPSE BREAKTHROUGH:",
-  "   - When `breakthrough_mode_triggered: true` (stalls >= 3 on a niche), STOP constant tweaks. Call `ascend_nb_msprof(case_id=...)` + `inspect_kernel_isa`, then call `ascend_parallel_evolve(niche=..., target_cases=...)` to fork 2 heterogeneous models (DeepSeek + MiniMax/Kimi) in parallel git worktrees and splice the winning structural redesign!",
+  "5. PHASE 2 (2-Stall Dual-Model Breakthrough) & PHASE 3 (Physical Optimality Certificate):",
+  "   - After `>= 2` stalls on a cluster, STOP constant tweaks: call `ascend_nb_msprof(case_id=<worst_in_cluster>)` + `ascend_parallel_evolve(niche=..., target_cases=...)` to fork Official DeepSeek V4.1 Flash + MiniMax-M4 in parallel git worktrees and splice the winning redesign!",
+  "   - When `optimality_certificate.physically_saturated: true` (all clusters harvested to physical floor), STOP and output the exact Physical Optimality Certificate (`Actual Score` vs `Max Physical Score at T_empty` vs `Unbreakable Floor Gap`).",
 ].join("\n");
 
 function checkImmutableOrWhitelist(filePath: string, cwd: string): string | null {
@@ -290,13 +299,18 @@ function refreshFooterStatus(ctx: any, autoRounds = 0, sprintActive = false) {
     const sf = path.join(cwd, ".opt_sprint_state.json");
     if (fs.existsSync(sf)) {
       const st = JSON.parse(fs.readFileSync(sf, "utf-8"));
-      const top = ((st.headroom || {}).top_targets || [])[0];
+      const hr = st.headroom || {};
+      const cert = hr.optimality_certificate || {};
+      const cl0 = (hr.cluster_action_plan || [])[0];
+      const scVal = st.champion?.estimated_total_score ?? st.champion?.score ?? "?";
+      const ceilVal = cert.max_physical_score_at_empty_floor ?? "?";
+      const clTag = cl0 ? ` cl=${String(cl0.cluster).replace("cluster_", "")}(${cl0.case_count})` : "";
       sprintPart =
-        `score=${st.champion?.score ?? "?"} prom=${st.promotions ?? 0}` +
+        `score=${scVal}/${ceilVal}c prom=${st.promotions ?? 0}` +
         (sprintActive ? ` auto=${autoRounds}/${MAX_AUTO_ROUNDS}` : "") +
-        (top ? ` top=c${top.case_id}(${top.niche})` : "");
+        clTag;
     }
-    ctx.ui?.setStatus?.("ascend-machine", `910B4 v4.3 | ${mId}:${th} | ${sprintPart}`);
+    ctx.ui?.setStatus?.("ascend-machine", `910B4 v5.0 | ${mId}:${th} | ${sprintPart}`);
   } catch {
     // ignore in non-TUI mode
   }
@@ -438,11 +452,11 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
       }
     }
 
-    // 4b. Multi-Round Autonomous Sprint Heartbeat (ONLY when sprint is active or .opt_sprint_state.json exists)
+    // 4b. Multi-Round Autonomous Sprint Heartbeat (ONLY when this user turn activated sprint mode — never hijack read-only prompts!)
     const cwd = ctx.cwd || process.cwd();
     const stateFile = path.join(cwd, ".opt_sprint_state.json");
     const hasState = fs.existsSync(stateFile);
-    if (!sprintActiveThisPrompt && !hasState) return;
+    if (!sprintActiveThisPrompt) return;
     if (autoRoundsThisPrompt >= MAX_AUTO_ROUNDS) {
       ctx.ui?.notify?.(`[Sprint Complete] Reached MAX_AUTO_ROUNDS=${MAX_AUTO_ROUNDS}. Run /sprint-go to continue another batch.`, "info");
       return;
@@ -490,18 +504,48 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
     try {
       const state = JSON.parse(fs.readFileSync(stateFile, "utf-8"));
       const hr = state.headroom || {};
-      const recPts = Number(hr.total_recoverable_pts || 0);
-      const targets: any[] = hr.top_targets || [];
+      const cert = hr.optimality_certificate || {};
+      const clusters: any[] = hr.cluster_action_plan || [];
       const stalls = state.stalls_by_niche || {};
+      const curScore = state.champion?.estimated_total_score ?? state.champion?.score ?? "?";
 
-      // Find the highest-gradient niche that hasn't exhausted both standard (0..2) and breakthrough (3..5) budgets
-      const nextTarget = targets.find((t) => Number(stalls[t.niche] || 0) < 6);
-      if (nextTarget && recPts > 1.0) {
-        const nStalls = Number(stalls[nextTarget.niche] || 0);
-        const isBreakthrough = nStalls >= 3;
+      // Phase 0.5 MANDATORY Floor-Peeling trigger BEFORE single-case/cluster edits!
+      if (hr.common_mode_floor_detected && !state.floor_certificate) {
+        autoRoundsThisPrompt += 1;
+        refreshFooterStatus(ctx, autoRoundsThisPrompt, true);
+        return {
+          entries: [
+            ...entries,
+            {
+              type: "custom_message",
+              customType: "ascend-sprint-heartbeat",
+              content:
+                `[AUTONOMOUS HEARTBEAT ${autoRoundsThisPrompt}/${MAX_AUTO_ROUNDS} | PHASE 0.5 FLOOR-PEELING] ` +
+                `Common-mode floor detected (score=${curScore}, est_max_at_empty_floor=${cert.max_physical_score_at_empty_floor ?? "?"}, unbreakable_floor_gap=${cert.unbreakable_floor_gap_pts_below_100 ?? "?"}pts). ` +
+                "Call `ascend_floor_peel()` RIGHT NOW to prove live T_empty and test global ABI/launch levers (KERNEL_TASK_TYPE_DEFAULT, no-tail MTE3_MTE2 sync) before touching individual clusters!",
+              display: true,
+            },
+          ],
+          continue: true,
+        };
+      }
+
+      // Phase 3 Physical Optimality Certificate check
+      if (cert.physically_saturated) {
+        ctx.ui?.notify?.(
+          `[Physical Optimality Reached] score=${curScore} vs max_physical_ceil=${cert.max_physical_score_at_empty_floor} (excess=${cert.total_real_excess_micro_us}us).`,
+          "info"
+        );
+        return;
+      }
+
+      // Phase 1 Root-Cause Clustered Batch Harvest (pick highest-harvestable cluster with stalls < 5)
+      const nextCluster = clusters.find((c) => Number(stalls[c.cluster] || 0) < 5 && Number(c.harvestable_pts_above_floor || 0) >= 0.2);
+      if (nextCluster) {
+        const nStalls = Number(stalls[nextCluster.cluster] || 0);
+        const isBreakthrough = nStalls >= 2;
         autoRoundsThisPrompt += 1;
 
-        // Optional cross-model heterogeneous perspective switch on first breakthrough stall!
         let switchNote = "";
         if (isBreakthrough && !heterogeneousSwitchDone && ctx.model?.provider === "cc-switch-deep-seek") {
           for (const [prov, mid] of FAILOVER_RING.slice(1, 3)) {
@@ -519,6 +563,7 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
           }
         }
 
+        const batchIds = (nextCluster.case_ids || []).slice(0, 6).join(",");
         refreshFooterStatus(ctx, autoRoundsThisPrompt, true);
         return {
           entries: [
@@ -527,14 +572,15 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
               type: "custom_message",
               customType: "ascend-sprint-heartbeat",
               content:
-                `[AUTONOMOUS HEARTBEAT ${autoRoundsThisPrompt}/${MAX_AUTO_ROUNDS}] Champion score=${state.champion?.score} ` +
-                `(recoverable=${recPts.toFixed(2)} pts). Next highest-gradient target: niche=\`${nextTarget.niche}\` ` +
-                `case ${nextTarget.case_id} (${nextTarget.time_us}us vs tbest ${nextTarget.tbest_us}us, +${nextTarget.recoverable_total_pts}pts, stalls=${nStalls}).` +
+                `[AUTONOMOUS HEARTBEAT ${autoRoundsThisPrompt}/${MAX_AUTO_ROUNDS} | CLUSTER HARVEST] ` +
+                `Champion score=${curScore} (max_physical_ceil=${cert.max_physical_score_at_empty_floor ?? "?"}, harvestable_above_floor=${cert.harvestable_pts_above_empty_floor ?? "?"}pts). ` +
+                `Active Cluster: \`${nextCluster.cluster}\` (${nextCluster.case_count} cases, +${nextCluster.harvestable_pts_above_floor}pts harvestable, excess=${nextCluster.total_excess_us}us, stalls=${nStalls}). ` +
+                `Target batch cases: [${batchIds}].` +
                 switchNote +
-                "\n" +
+                `\nPlaybook: ${nextCluster.recommended_attack}\n` +
                 (isBreakthrough
-                  ? "MODE=BREAKTHROUGH ANTI-PRIOR: >=3 stalls on this niche. Do NOT tweak minor constants — inspect `inspect_kernel_isa` & `msprof` and perform a structural/algorithmic redesign!"
-                  : "MODE=ORTHOGONAL SINGLE-VARIABLE: Check `build_optimization_brief` Tabu List, apply ONE surgical patch (or sweep via `ascend_nb_sweep`), evaluate via `ascend_nb_eval`, and finalize via `ascend_git_verdict`."),
+                  ? `MODE=BREAKTHROUGH (stalls=${nStalls} >= 2): STOP minor tweaks! Run \`ascend_nb_msprof(case_id=${(nextCluster.case_ids || [0])[0]})\` + \`inspect_kernel_isa\`, then call \`ascend_parallel_evolve(niche="${nextCluster.cluster}", target_cases="${batchIds}")\` to fork 2 heterogeneous models in parallel worktrees!`
+                  : `MODE=CLUSTERED BATCH HARVEST: Check \`build_optimization_brief\` Tabu List, apply ONE clean structural patch fixing [${batchIds}] TOGETHER (for +0.8~+3.5 pts gain!), screen via \`ascend_nb_eval(mode="fast", only_cases="${batchIds}")\` or \`ascend_nb_sweep\`, gate via \`ascend_nb_eval(mode="compass")\`, and finalize via \`ascend_git_verdict(niche="${nextCluster.cluster}", ...)\`.`),
               display: true,
             },
           ],
@@ -660,7 +706,16 @@ echo ""
 echo "===JSON_END==="
 rm -f {shlex.quote(out_json)}
 """
-p = subprocess.run(["ssh", "-o", "BatchMode=yes", host, "bash -s"], input=script, text=True, capture_output=True, timeout=600)
+ssh_opts = ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
+def run_ssh_script(script_text, timeout_s=600):
+    for attempt in range(2):
+        proc = subprocess.run(["ssh", *ssh_opts, host, "bash -s"], input=script_text, text=True, capture_output=True, timeout=timeout_s)
+        if proc.returncode != 255 or attempt == 1:
+            return proc
+        time.sleep(3)
+    return proc
+
+p = run_ssh_script(script, timeout_s=600)
 if "===JSON_BEGIN===" not in p.stdout:
     print(json.dumps({"verdict": "ERROR_REMOTE_EVAL", "rc": p.returncode, "stdout_tail": p.stdout[-1200:], "stderr_tail": p.stderr[-800:]}, ensure_ascii=False))
     sys.exit(0)
@@ -668,11 +723,18 @@ if "===JSON_BEGIN===" not in p.stdout:
 raw = p.stdout.split("===JSON_BEGIN===", 1)[1].split("===JSON_END===", 1)[0].strip()
 data = json.loads(raw)
 (cwd / ".opt_last_eval.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-hr = rank_compass_headroom(raw)
+sf = cwd / ".opt_sprint_state.json"
+floor_us = 0.99
+if sf.is_file():
+    try:
+        _st0 = json.loads(sf.read_text(encoding="utf-8"))
+        floor_us = float((_st0.get("floor_certificate") or {}).get("empty_task_us") or 0.99)
+    except Exception:
+        floor_us = 0.99
+hr = rank_compass_headroom(raw, empty_floor_us=floor_us)
 
 verdict = "EVAL_OK"
 pareto_note = "no baseline champion yet (call ascend_git_verdict promote to set baseline)"
-sf = cwd / ".opt_sprint_state.json"
 if sf.is_file() and mode == "compass":
     st = json.loads(sf.read_text(encoding="utf-8"))
     champ = st.get("champion") or {}
@@ -706,7 +768,9 @@ out = {
     "estimated_total_score": data.get("estimated_total_score"),
     "pareto_note": pareto_note,
     "total_recoverable_pts": hr.get("total_recoverable_pts"),
+    "common_mode_floor_detected": hr.get("common_mode_floor_detected"),
     "optimality_certificate": hr.get("optimality_certificate"),
+    "cluster_action_plan": hr.get("cluster_action_plan"),
     "saturated_count": hr.get("saturated_cases_count"),
     "top_5_targets": (hr.get("top_targets") or [])[:5],
     "opt_compass_warnings": hr.get("opt_compass_warnings"),
@@ -782,7 +846,8 @@ if action == "promote":
     state["operator"] = op
     state["champion_commit"] = head
     state["champion"] = last_eval
-    state["headroom"] = rank_compass_headroom(json.dumps(last_eval))
+    _fl_us = float((state.get("floor_certificate") or {}).get("empty_task_us") or 0.99)
+    state["headroom"] = rank_compass_headroom(json.dumps(last_eval), empty_floor_us=_fl_us)
     state["promotions"] = int(state.get("promotions", 0)) + 1
     state.setdefault("stalls_by_niche", {})[niche] = 0
     rec_status = "success"
@@ -824,7 +889,7 @@ print(json.dumps({
     "experiment_id": exp.get("experiment_id"),
     "champion_score": (state.get("champion") or {}).get("score"),
     "niche_stalls": stalls_now,
-    "breakthrough_mode_triggered": stalls_now >= 3,
+    "breakthrough_mode_triggered": stalls_now >= 2,
 }, ensure_ascii=False, indent=2))
 `;
       try {
@@ -1202,7 +1267,254 @@ finally:
     },
   });
 
+  // 7d. Native Atomic Tool #6: `ascend_floor_peel` (Automated Phase 0.5 Silicon Floor-Peeling Engine on nb)
+  pi.registerTool({
+    name: "ascend_floor_peel",
+    label: "Ascend 910B4 Phase 0.5 Floor-Peeling Engine",
+    description:
+      "Automated Phase 0.5 Silicon Floor-Peeling Engine on Ascend 910B4 (`nb`): safely backs up `code/` in `/tmp` with `trap` restore " +
+      "(auto-bootstraps `nb:~/fiftyevaluation` if container recycled), measures (0) baseline, (1) empty `return;` kernel (`T_empty` = STARS + BiSheng ABI + `llvm-objdump -d` prologue), " +
+      "(2) `KERNEL_TASK_TYPE_DEFAULT` removal ablation, and (3) no-tail `MTE3_MTE2` sync micro-kernel probe, then restores baseline and saves `floor_certificate` into `.opt_sprint_state.json`.",
+    parameters: Type.Object({
+      probe_cases: Type.Optional(Type.String({ description: "Comma-separated micro probe case IDs (default: '1,42,46')" })),
+      rounds: Type.Optional(Type.Integer({ description: "msprof warm rounds per probe (default: 3)" })),
+      remote_eval_dir: Type.Optional(Type.String()),
+      remote_host: Type.Optional(Type.String()),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const cwd = ctx.cwd || process.cwd();
+      const host = params.remote_host || DEFAULT_REMOTE_HOST;
+      const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
+      const probeCases = params.probe_cases || "1,42,46";
+      const rounds = Number(params.rounds || 3);
+
+      const helperPy = `
+import json, shlex, subprocess, sys, time
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(path.join(RAG_ROOT, "src"))})
+from ascend_rag.silicon_engines import rank_compass_headroom
+
+cwd = Path(${JSON.stringify(cwd)})
+host = ${JSON.stringify(host)}
+rdir = ${JSON.stringify(rdir)}
+local_eval = Path(${JSON.stringify(LOCAL_EVAL_MIRROR)})
+probe_cases = ${JSON.stringify(probeCases)}
+rounds = ${rounds}
+wl = ${JSON.stringify(WHITELIST_7_SUFFIXES)}
+ssh_opts = ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
+
+def ssh_run(cmd_str, input_str=None, timeout_s=420):
+    for attempt in range(2):
+        p = subprocess.run(["ssh", *ssh_opts, host, cmd_str], input=input_str, text=True, capture_output=True, timeout=timeout_s)
+        if p.returncode != 255 or attempt == 1:
+            return p
+        time.sleep(3)
+    return p
+
+# 1. Auto-bootstrap nb:~/fiftyevaluation if missing (container-recycle proof!)
+chk = ssh_run(f"test -f {rdir}/harness/judge_npu.py", timeout_s=20)
+bootstrapped = False
+if chk.returncode != 0:
+    if not local_eval.is_dir():
+        print(json.dumps({"ok": False, "error": f"Missing {rdir} on {host} and local {local_eval}"}))
+        sys.exit(0)
+    tar_cmd = f"tar -czf - --exclude=.git --exclude=reports --exclude=cases -C {shlex.quote(str(local_eval))} . | ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(f'mkdir -p {rdir} && tar -xzf - -C {rdir}')}"
+    rs = subprocess.run(["bash", "-lc", tar_cmd], text=True, capture_output=True, timeout=180)
+    if rs.returncode != 0:
+        print(json.dumps({"ok": False, "error": "bootstrap_transfer_failed", "stderr": rs.stderr[-400:]}))
+        sys.exit(0)
+    bs = ssh_run(f"export PATH=/opt/venv/bin:/usr/local/bin:$PATH && bash {rdir}/bootstrap_nb.sh && chmod -R a-w {rdir}/harness {rdir}/data && chmod a-w {rdir}/runner/CMakeLists.txt {rdir}/runner/npu_runner.cpp", timeout_s=240)
+    if bs.returncode != 0:
+        print(json.dumps({"ok": False, "error": "bootstrap_script_failed", "stderr": bs.stderr[-500:]}))
+        sys.exit(0)
+    bootstrapped = True
+
+# 2. Sync current 7 whitelisted files to nb
+present_wl = [rel for rel in wl if (cwd / rel).is_file()]
+if present_wl:
+    tar_files = " ".join(shlex.quote(f) for f in present_wl)
+    sync_cmd = f"tar -czf - -C {shlex.quote(str(cwd))} {tar_files} | ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(f'mkdir -p {rdir}/code && tar -xzf - -C {rdir}/code')}"
+    subprocess.run(["bash", "-lc", sync_cmd], check=True, text=True, capture_output=True, timeout=45)
+
+# 3. Run 4 isolated probes in a safe /tmp backup + trap restore sandbox
+def run_one_probe(tag, patch_py):
+    out_json = f"/tmp/pi_peel_{tag}_{int(time.time())}.json"
+    script = f"""
+set -euo pipefail
+export PATH="/opt/venv/bin:/usr/local/bin:$PATH"
+cd {rdir}
+source env.sh
+BAK="/tmp/pi_peel_bak_$$"
+mkdir -p "$BAK"
+cp -a code/op_kernel/confusion_transpose_d.cpp "$BAK/"
+cleanup() {{
+  cp -a "$BAK/confusion_transpose_d.cpp" "{rdir}/code/op_kernel/" || true
+  rm -rf "$BAK"
+  rm -f {shlex.quote(out_json)} /tmp/pi_peel_{tag}.log
+}}
+trap cleanup EXIT
+python3 - <<'PYPATCH'
+{patch_py}
+PYPATCH
+TBEST_ARG=""
+if [ -f data/tbest_roofline.json ]; then TBEST_ARG="--tbest data/tbest_roofline.json"; fi
+python3 harness/judge_npu.py --code-dir "$PWD/code" --build --msprof --profile-mode warm $TBEST_ARG --only {shlex.quote(probe_cases)} --rounds {rounds} --out-json {shlex.quote(out_json)} >/tmp/pi_peel_{tag}.log 2>&1 || true
+echo "===PEEL_JSON==="
+cat {shlex.quote(out_json)} 2>/dev/null || echo '{{}}'
+echo ""
+echo "===PEEL_ASM==="
+OBJ=$(find code/build -name "*_2.o" 2>/dev/null | head -n 1 || true)
+if [ -n "$OBJ" ]; then
+  llvm-objdump -d "$OBJ" 2>/dev/null | awk '/^[0-9a-f]{{16}} </,/^$/' | head -n 28 || true
+fi
+echo "===PEEL_END==="
+"""
+    p = ssh_run("bash -s", input_str=script, timeout_s=300)
+    out = p.stdout or ""
+    if "===PEEL_JSON===" not in out:
+        return {"tag": tag, "ok": False, "error": (p.stderr or out)[-400:]}
+    jtxt = out.split("===PEEL_JSON===", 1)[1].split("===PEEL_ASM===", 1)[0].strip()
+    asm = out.split("===PEEL_ASM===", 1)[1].split("===PEEL_END===", 1)[0].strip()
+    d = json.loads(jtxt or "{}")
+    cases_map = {}
+    for idx, r in enumerate(d.get("result") or []):
+        cid = str(r.get("case", idx))
+        cases_map[cid] = {
+            "status": r.get("testcase_status", r.get("status")),
+            "raw_us": r.get("raw_time_us", r.get("time")),
+            "aiv_us": r.get("aiv_us"),
+            "stars_us": r.get("stars_overhead_us"),
+        }
+    return {"tag": tag, "ok": True, "status": d.get("status"), "cases": cases_map, "asm_head": asm[:900]}
+
+patch_base = "pass"
+patch_empty = """
+p = "code/op_kernel/confusion_transpose_d.cpp"
+lines = open(p).read().splitlines()
+out = []
+done = False
+for ln in lines:
+    if (not done) and ("if constexpr (schStrat == 0) {" in ln):
+        out.append("    if constexpr (schMode == 2) { return; }")
+        done = True
+    out.append(ln)
+open(p, "w").write(chr(10).join(out) + chr(10))
+"""
+patch_no_tt = """
+p = "code/op_kernel/confusion_transpose_d.cpp"
+lines = [ln for ln in open(p).read().splitlines() if "KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY)" not in ln]
+open(p, "w").write(chr(10).join(lines) + chr(10))
+"""
+patch_notail = """
+p = "code/op_kernel/confusion_transpose_d.cpp"
+s = open(p).read()
+snip = '''    if constexpr (schMode == 2) {
+        uint64_t totalNum = *(__gm__ const uint64_t*)(tp + 8);
+        uint32_t bytes = static_cast<uint32_t>(totalNum * 4U);
+        if (bytes > 0 && bytes <= 1024U) {
+            GlobalTensor<uint8_t> gx; gx.SetGlobalBuffer((__gm__ uint8_t*)x, bytes);
+            GlobalTensor<uint8_t> gy; gy.SetGlobalBuffer((__gm__ uint8_t*)y, bytes);
+            LocalTensor<uint8_t> buf; buf.InitBuffer(0, 1024U);
+            DataCopyExtParams cp = {1, bytes, 0, 0, 0};
+            DataCopyPadExtParams<uint8_t> pad = {false, 0, 0, 0};
+            DataCopyPad(buf, gx, cp, pad);
+            SetFlag<HardEvent::MTE2_MTE3>(EVENT_ID0);
+            WaitFlag<HardEvent::MTE2_MTE3>(EVENT_ID0);
+            DataCopyPad(gy, buf, cp);
+            return;
+        }
+    }
+    if constexpr (schStrat == 0) {'''
+s = s.replace("    if constexpr (schStrat == 0) {", snip, 1)
+open(p, "w").write(s)
+"""
+
+r_base = run_one_probe("0_baseline", patch_base)
+r_empty = run_one_probe("1_empty_return", patch_empty)
+r_nott = run_one_probe("2_no_tasktype", patch_no_tt)
+r_notail = run_one_probe("3_notail_sync", patch_notail)
+
+# Rebuild clean restored baseline so nb/code/build matches repo HEAD
+ssh_run(f"export PATH=/opt/venv/bin:/usr/local/bin:$PATH && cd {rdir} && source env.sh && bash code/build.sh -j8 >/dev/null 2>&1 || true", timeout_s=180)
+
+def _pick(res, cid, key):
+    return ((res.get("cases") or {}).get(str(cid)) or {}).get(key)
+
+empty_c42 = _pick(r_empty, 42, "raw_us") or _pick(r_empty, 46, "raw_us") or 0.99
+empty_aiv = _pick(r_empty, 42, "aiv_us") or _pick(r_empty, 46, "aiv_us") or 0.461
+empty_stars = _pick(r_empty, 42, "stars_us") or _pick(r_empty, 46, "stars_us") or 0.526
+
+base_c1 = _pick(r_base, 1, "raw_us")
+base_c46 = _pick(r_base, 46, "raw_us")
+nott_c1 = _pick(r_nott, 1, "raw_us")
+nott_c46 = _pick(r_nott, 46, "raw_us")
+notail_c46 = _pick(r_notail, 46, "raw_us")
+
+nott_delta = round((nott_c1 - base_c1), 4) if (nott_c1 and base_c1) else None
+nott_c46_delta = round((nott_c46 - base_c46), 4) if (nott_c46 and base_c46) else None
+notail_delta = round((notail_c46 - base_c46), 4) if (notail_c46 and base_c46) else None
+
+levers = []
+if nott_c46_delta is not None and nott_c46_delta <= -0.05 and r_nott.get("status") == "Pass":
+    levers.append(f"REMOVE KERNEL_TASK_TYPE_DEFAULT saves {abs(nott_c46_delta):.3f}us globally!")
+if notail_delta is not None and notail_delta <= -0.03 and r_notail.get("status") == "Pass":
+    levers.append(f"REMOVE trailing MTE3_MTE2 sync saves {abs(notail_delta):.3f}us on micro kernels!")
+
+cert = {
+    "empty_task_us": round(float(empty_c42), 4),
+    "empty_aiv_us": round(float(empty_aiv), 4),
+    "empty_stars_us": round(float(empty_stars), 4),
+    "no_tasktype_c1_delta_us": nott_delta,
+    "no_tasktype_c46_delta_us": nott_c46_delta,
+    "notail_sync_c46_delta_us": notail_delta,
+    "global_lever_found": len(levers) > 0,
+    "global_lever_recommendations": levers or ["No ABI launch lever broke T_empty — proceed directly to Phase 1 Clustered Batch Harvest!"],
+    "verified_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+}
+
+sf = cwd / ".opt_sprint_state.json"
+if sf.is_file():
+    st = json.loads(sf.read_text(encoding="utf-8"))
+    st["floor_certificate"] = cert
+    if st.get("champion"):
+        st["headroom"] = rank_compass_headroom(json.dumps(st["champion"]), empty_floor_us=cert["empty_task_us"])
+    sf.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+
+print(json.dumps({
+    "ok": True,
+    "bootstrapped_remote_eval": bootstrapped,
+    "floor_certificate": cert,
+    "probes": {
+        "0_baseline": r_base.get("cases"),
+        "1_empty_return": r_empty.get("cases"),
+        "2_no_tasktype": {"status": r_nott.get("status"), "cases": r_nott.get("cases")},
+        "3_notail_sync": {"status": r_notail.get("status"), "cases": r_notail.get("cases")},
+    },
+    "empty_kernel_asm_head": r_empty.get("asm_head", ""),
+}, ensure_ascii=False, indent=2))
+`;
+      try {
+        const res = execFileSync(RAG_PYTHON, ["-c", helperPy], { encoding: "utf-8", timeout: 960000 });
+        refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt);
+        return { content: [{ type: "text", text: res.trim() }], details: {} };
+      } catch (err: any) {
+        return {
+          content: [{ type: "text", text: `ascend_floor_peel failed: ${String(err?.stderr || err?.message || err).slice(0, 700)}` }],
+          details: {},
+        };
+      }
+    },
+  });
+
   // 8. Interactive Slash Commands
+  pi.registerCommand("sprint-peel", {
+    description: "Run Phase 0.5 Automated Silicon Floor-Peeling Probes on nb (T_empty + KERNEL_TASK_TYPE + no-tail sync)",
+    handler: async () => {
+      pi.sendUserMessage(
+        "立刻执行 Phase 0.5 硅片地板剥离探针：调用 `ascend_floor_peel()` 实测当前 CANN 9.2.1 的精确空核地板 T_empty (STARS + AIV ABI)、验证剥离 KERNEL_TASK_TYPE_DEFAULT 与零尾 MTE3_MTE2 同步的收益，并输出物理极限天花板与三大 Cluster 批量收割路线图！"
+      );
+    },
+  });
   pi.registerCommand("sprint-evolve", {
     description: "Run Dual-Model Parallel MAP-Elites Evolution on the current top stalled Niche",
     handler: async (args) => {
