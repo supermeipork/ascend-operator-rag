@@ -170,7 +170,7 @@ SEED_CAUSAL_RULES: list[dict[str, Any]] = [
         "bottleneck": "launch_overhead",
         "soc_family": "Ascend910B",
         "cann_major": "9",
-        "precondition": "工作集 < 256KB 且实测纯设备时间接近 1.58us 向量下界，或端到端耗时被 Host Tiling/memset 主导",
+        "precondition": "工作集 < 256KB 且实测纯设备时间 <= 1.25us (贴近 1.007us 实测空核底线) 且 scalar_ratio < 35%，或端到端耗时被 Host Tiling/memset 主导",
         "action": "对已知 50 个测评点在 Host 侧使用 O(1) 静态预计算 Tiling 查表；能覆写输出的分支彻底关闭 InitOutput / workspace 零初始化；合并能单核一次装进 192KB UB 的小 Shape 走极简单遍直通 Kernel",
         "pitfall": "带 AtomicAdd 的输出分支不可随意删掉输出清零，必须仅对非原子全覆写分支去掉 InitOutput",
         "api_guardrails": ["InitOutput", "SetAtomicAdd", "SetAtomicNone", "GET_TILING_DATA"],

@@ -35,7 +35,15 @@ Measured across repeated warm `msprof` runs on `ConfusionTransposeD`:
     3. `GatherMask` (for strided/interleaved channel permutations);
     4. Aligned 32B `DataCopy` block-stride instead of per-element scalar loops.
 
-## 3. Root-Cause Cluster Harvest Principle (Why Single-Case Edits Stall)
+## 3. Proven 5-Hour Marathon Discoveries & Anti-Overconfidence Rules
+- **Compile-Time-Folded Zero-GM-Tiling-Read Exact Micro Kernels (`SCH_MODE_12..21`, `.text = 292–1,336 B`, 0 spills)**:
+  - Verified on `ConfusionTransposeD` (`2c37fa0` / `c1f0e3f`): folding shape/stride constants into dedicated `tiling_key` kernels eliminates GM tiling reads and dispatch chains (`c1: 1.33 → 1.18 µs`, `c43: 1.66 → 1.39 µs`, `+0.49` drift-free pts).
+- **Anti-Overconfidence Rule on `Gather` (`LocalTensor<uint32_t> srcOffset`)**:
+  - NEVER close `Gather` analytically on the assumption that building `srcOffset` on AIV scalar core is slow! **Host tiling time is FREE (0 device cycles)** — precompute the `uint32_t` UB byte-offset table on Host inside `tilingData` (e.g. `120 × 4B = 480 B`) → 1-burst `DataCopy` from GM tiling buffer into UB → 1–2 hardware Vector `Gather` instructions (`~15 cycles`)!
+- **Cold-Launch Reality (`warmup=0` single-process)**:
+  - Even a 1-element `1,820 B` copy (`c14`) shows `+0.78 µs` cold delta under `warmup=0`; genuine cold-launch gains come from collapsing `blk = 8 → 4` (`c30: 7.42 → 6.23 µs`, `-1.19 µs`), NOT chasing the constant `+0.6–0.8 µs` single-process context floor.
+
+## 4. Root-Cause Cluster Harvest Principle (Why Single-Case Edits Stall)
 - In a 50-case equal-weight benchmark (`2.0 pts/case`), optimizing a single micro case by `-0.3 µs` moves total score by only `+0.08–0.15 pts` — barely above the `±0.05 pts` hardware jitter floor, causing false Pareto rejections and slow convergence.
 - **Cluster Harvest Law**: Always partition non-saturated cases into **4 Orthogonal Physical Clusters** and optimize an **entire cluster (3–8 cases sharing one root cause)** per compile cycle:
   1. `cluster_multicore_backfire` (`blk > 1` on small/medium tensors `<= 64 KB`);

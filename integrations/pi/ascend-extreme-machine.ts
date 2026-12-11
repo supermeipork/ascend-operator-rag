@@ -19,9 +19,148 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { execFileSync, execSync } from "node:child_process";
+import { execFileSync, execSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+
+/**
+ * Non-blocking child_process.spawn wrapper for ALL long-running hardware/SSH/RAG tools.
+ * Eliminates Pi TUI freezes AND prevents Node event-loop starvation (which caused UND_ERR_SOCKET disconnects!).
+ * Streams live progress via `onUpdate` and honors `signal` (Esc immediately kills child cleanly).
+ */
+function runAsyncCommand(
+  bin: string,
+  args: string[],
+  opts: {
+    cwd?: string;
+    input?: string | Buffer;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    onUpdate?: (update: any) => void;
+    label?: string;
+  } = {}
+): Promise<{ stdout: string; stderr: string; code: number }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, {
+      cwd: opts.cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    let lastEmit = 0;
+    const t0 = Date.now();
+
+    const emitStatus = (msg: string) => {
+      if (!opts.onUpdate) return;
+      const now = Date.now();
+      if (now - lastEmit < 1500) return;
+      lastEmit = now;
+      const sec = Math.round((now - t0) / 1000);
+      try {
+        opts.onUpdate({
+          content: [{ type: "text", text: `[${opts.label || bin} | ${sec}s] ${msg}` }],
+          details: {},
+        });
+      } catch {
+        // ignore UI update errors
+      }
+    };
+
+    const heartbeat = opts.onUpdate
+      ? setInterval(() => emitStatus("running on nb (event loop live — press Esc anytime to abort)..."), 8000)
+      : null;
+
+    const cleanup = () => {
+      if (heartbeat) clearInterval(heartbeat);
+      if (timer) clearTimeout(timer);
+      if (opts.signal) opts.signal.removeEventListener("abort", onAbort);
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        child.kill("SIGTERM");
+        setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // ignore
+          }
+        }, 1500);
+      } catch {
+        // ignore
+      }
+      reject(new Error(`Aborted by user (${opts.label || bin})`));
+    };
+
+    if (opts.signal) {
+      if (opts.signal.aborted) {
+        onAbort();
+        return;
+      }
+      opts.signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    const timer = opts.timeoutMs
+      ? setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          try {
+            child.kill("SIGTERM");
+            setTimeout(() => {
+              try {
+                child.kill("SIGKILL");
+              } catch {
+                // ignore
+              }
+            }, 1500);
+          } catch {
+            // ignore
+          }
+          reject(new Error(`Timed out after ${Math.round(opts.timeoutMs! / 1000)}s (${opts.label || bin})`));
+        }, opts.timeoutMs)
+      : null;
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      const s = chunk.toString("utf-8");
+      stdout += s;
+      const lastLine = s.trim().split("\n").pop();
+      if (lastLine && !lastLine.startsWith("{") && lastLine.length < 160) emitStatus(lastLine);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      const s = chunk.toString("utf-8");
+      stderr += s;
+      const lastLine = s.trim().split("\n").pop();
+      if (lastLine && lastLine.length < 160) emitStatus(lastLine);
+    });
+    child.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const rc = code ?? 0;
+      if (rc !== 0 && !stdout.trim()) {
+        reject(new Error(`${opts.label || bin} exited with code ${rc}: ${stderr.slice(-500)}`));
+      } else {
+        resolve({ stdout, stderr, code: rc });
+      }
+    });
+
+    if (opts.input !== undefined) {
+      child.stdin.write(opts.input);
+    }
+    child.stdin.end();
+  });
+}
 
 const RAG_ROOT = process.env.ASCEND_RAG_ROOT || "/home/jack/ascend-operator-rag";
 const RAG_PYTHON = path.join(RAG_ROOT, ".venv/bin/python");
@@ -71,6 +210,8 @@ const SRC_PATH_RE = /[^\s"';&|()<>]+\.(?:cpp|h|hpp)\b/gi;
 const TRANSIENT_POOL_ERR_RE = /(503|429|quota_exhausted|account_unavailable|rate.?limit|overloaded|capacity|timeout)/i;
 const EXTREME_INTENT_RE = /(优化到极限|压榨到极限|极限优化|极限性能|50\s*个?点|extreme.*opt|sprint|push.*limit|roofline)/i;
 const READONLY_INTENT_RE = /(不要编辑|不要修改|只读|别改|先分析|问一下|只做.*确认|不要跑)/i;
+const PREMATURE_CLOSURE_RE =
+  /(closed analytically|provably closed|cluster is closed|no promotable change|irreducible floor|saturated at an irreducible|no change made|verification round|no code change)/i;
 
 function isAscendOpRepo(cwd: string): boolean {
   return fs.existsSync(path.join(cwd, "op_kernel")) && fs.existsSync(path.join(cwd, "op_host"));
@@ -314,7 +455,7 @@ function refreshFooterStatus(ctx: any, autoRounds = 0, sprintActive = false) {
         (sprintActive ? ` r=${autoRounds}/${MAX_AUTO_ROUNDS}` : "") +
         clTag;
     }
-    ctx.ui?.setStatus?.("ascend-machine", `910B4 v6.1 | ${mId}:${th} | ${sprintPart}`);
+    ctx.ui?.setStatus?.("ascend-machine", `910B4 v7.0 | ${mId}:${th} | ${sprintPart}`);
   } catch {
     // ignore in non-TUI mode
   }
@@ -325,6 +466,8 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
   let sprintActiveThisPrompt = false;
   let failoversThisRun = 0;
   let lastRunErrorMsg = "";
+  let lastAssistantText = "";
+  let hadRealMutationSinceLastVerdict = false;
   let heterogeneousSwitchDone = false;
 
   pi.on("session_start", async (_event, ctx) => refreshFooterStatus(ctx));
@@ -333,10 +476,18 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
 
   pi.on("agent_end", async (event) => {
     lastRunErrorMsg = "";
+    lastAssistantText = "";
     const msgs: any[] = Array.isArray((event as any).messages) ? (event as any).messages : [];
     const lastA = [...msgs].reverse().find((m) => m?.role === "assistant");
     if (lastA?.errorMessage) {
       lastRunErrorMsg = String(lastA.errorMessage);
+    }
+    if (Array.isArray(lastA?.content)) {
+      lastAssistantText = lastA.content
+        .filter((p: any) => p?.type === "text" && typeof p.text === "string")
+        .map((p: any) => p.text)
+        .join("\n")
+        .slice(-2000);
     }
   });
 
@@ -347,6 +498,8 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
       autoRoundsThisPrompt = 0;
       failoversThisRun = 0;
       lastRunErrorMsg = "";
+      lastAssistantText = "";
+      hadRealMutationSinceLastVerdict = false;
       heterogeneousSwitchDone = false;
       const promptText = String((event as any).prompt || "");
       sprintActiveThisPrompt =
@@ -374,6 +527,7 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
         const abs = path.isAbsolute(targetPath) ? targetPath : path.resolve(cwd, targetPath);
         const violation = checkImmutableOrWhitelist(abs, cwd);
         if (violation) return { block: true, reason: violation };
+        hadRealMutationSinceLastVerdict = true;
       }
       return;
     }
@@ -547,7 +701,9 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
       const nextCluster = clusters.find((c) => Number(stalls[c.cluster] || 0) < 5 && Number(c.harvestable_pts_above_floor || 0) >= 0.2);
       if (nextCluster) {
         const nStalls = Number(stalls[nextCluster.cluster] || 0);
-        const isBreakthrough = nStalls >= 2;
+        const prematureClosure =
+          PREMATURE_CLOSURE_RE.test(lastAssistantText) && Number(nextCluster.harvestable_pts_above_floor || 0) >= 1.5;
+        const isBreakthrough = nStalls >= 2 || prematureClosure;
         autoRoundsThisPrompt += 1;
 
         let switchNote = "";
@@ -568,6 +724,7 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
         }
 
         const batchIds = (nextCluster.case_ids || []).slice(0, 6).join(",");
+        const closureSnippet = prematureClosure ? lastAssistantText.replace(/\s+/g, " ").slice(0, 260) : "";
         refreshFooterStatus(ctx, autoRoundsThisPrompt, true);
         return {
           entries: [
@@ -576,15 +733,18 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
               type: "custom_message",
               customType: "ascend-sprint-heartbeat",
               content:
-                `[AUTONOMOUS HEARTBEAT ${autoRoundsThisPrompt}/${MAX_AUTO_ROUNDS} | CLUSTER HARVEST] ` +
+                `[AUTONOMOUS HEARTBEAT ${autoRoundsThisPrompt}/${MAX_AUTO_ROUNDS} | ${prematureClosure ? "ANTI-OVERCONFIDENCE ADVERSARIAL FALSIFICATION" : "CLUSTER HARVEST"}] ` +
                 `Champion score=${curScore} (max_physical_ceil=${cert.max_physical_score_at_empty_floor ?? "?"}, harvestable_above_floor=${cert.harvestable_pts_above_empty_floor ?? "?"}pts). ` +
                 `Active Cluster: \`${nextCluster.cluster}\` (${nextCluster.case_count} cases, +${nextCluster.harvestable_pts_above_floor}pts harvestable, excess=${nextCluster.total_excess_us}us, stalls=${nStalls}). ` +
                 `Target batch cases: [${batchIds}].` +
                 switchNote +
                 `\nPlaybook: ${nextCluster.recommended_attack}\n` +
-                (isBreakthrough
-                  ? `MODE=BREAKTHROUGH (stalls=${nStalls} >= 2): STOP minor tweaks! Run \`ascend_nb_msprof(case_id=${(nextCluster.case_ids || [0])[0]})\` + \`inspect_kernel_isa\`, then call \`ascend_parallel_evolve(niche="${nextCluster.cluster}", target_cases="${batchIds}")\` to fork 2 heterogeneous models in parallel worktrees!`
-                  : `MODE=CLUSTERED BATCH HARVEST: Check \`build_optimization_brief\` Tabu List, apply ONE clean structural patch fixing [${batchIds}] TOGETHER (for +0.8~+3.5 pts gain!), screen via \`ascend_nb_eval(mode="fast", only_cases="${batchIds}")\` or \`ascend_nb_sweep\`, gate via \`ascend_nb_eval(mode="compass")\`, and finalize via \`ascend_git_verdict(niche="${nextCluster.cluster}", ...)\`.`),
+                (prematureClosure
+                  ? `ALERT — OVERCONFIDENCE CLOSURE DETECTED ("${closureSnippet}")! NEVER trust a single context's analytical closure while +${nextCluster.harvestable_pts_above_floor}pts remain! ` +
+                    `DO NOT run another no-op verification round — IMMEDIATELY call \`ascend_parallel_evolve(niche="${nextCluster.cluster}", target_cases="${batchIds}", incumbent_claim="${closureSnippet.replace(/"/g, "'")}")\` so 2 FRESH ZERO-HISTORY HETEROGENEOUS WORKERS (DeepSeek + MiniMax-M4, 15m budget) falsify your hidden assumption with working compiled code!`
+                  : isBreakthrough
+                    ? `MODE=BREAKTHROUGH (stalls=${nStalls} >= 2): STOP minor tweaks & NEVER run a zero-edit verification round! Run \`ascend_nb_msprof(case_id=${(nextCluster.case_ids || [0])[0]})\` + \`inspect_kernel_isa\`, then call \`ascend_parallel_evolve(niche="${nextCluster.cluster}", target_cases="${batchIds}")\` (900s async budget) to fork 2 fresh heterogeneous models in parallel worktrees!`
+                    : `MODE=CLUSTERED BATCH HARVEST (ZERO NO-OP ROUNDS ALLOWED): Check \`build_optimization_brief\` Tabu List, apply ONE concrete structural patch fixing [${batchIds}] TOGETHER (or run 40x-fast host-only \`ascend_nb_sweep\`), screen via \`ascend_nb_eval(mode="fast", only_cases="${batchIds}", ab_verify=True)\`, gate via \`ascend_nb_eval(mode="compass")\`, and finalize via \`ascend_git_verdict(niche="${nextCluster.cluster}", ...)\`.`),
               display: true,
             },
           ],
@@ -614,8 +774,9 @@ export default function ascendExtremeMachine(pi: ExtensionAPI) {
       remote_host: Type.Optional(Type.String({ description: "SSH host alias (default: nb)" })),
       skip_build: Type.Optional(Type.Boolean({ description: "Skip --build if binary is already compiled" })),
       run_multiseed: Type.Optional(Type.Boolean({ description: "Also run 50x4 multiseed correctness gate" })),
+      ab_verify: Type.Optional(Type.Boolean({ description: "When true in fast/fast_cold/fast_l2cold mode, run back-to-back same-session A/B against clean HEAD champion to eliminate +-0.25us thermal drift!" })),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const cwd = ctx.cwd || process.cwd();
       const host = params.remote_host || DEFAULT_REMOTE_HOST;
       const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
@@ -650,6 +811,7 @@ mode = ${JSON.stringify(params.mode)}
 only_cases = ${JSON.stringify(params.only_cases || "")}
 skip_build = ${params.skip_build ? "True" : "False"}
 run_ms = ${params.run_multiseed ? "True" : "False"}
+ab_verify = ${params.ab_verify ? "True" : "False"}
 wl = ${JSON.stringify(WHITELIST_7_SUFFIXES)}
 
 # Auto-bootstrap nb:~/fiftyevaluation via tar-over-ssh (works even on fresh containers without rsync!)
@@ -801,11 +963,52 @@ out = {
     "opt_compass_warnings": hr.get("opt_compass_warnings"),
     "kernel_binary_bytes": data.get("kernel_binary_bytes"),
 }
+
+# Optional same-session back-to-back A/B against clean HEAD champion (eliminates +-0.25us thermal drift!)
+if ab_verify and mode != "compass" and data.get("status") == "Pass":
+    import tempfile as _tf
+    cand_map = {str(r.get("case", i)): float(r.get("raw_time_us") if r.get("raw_time_us") is not None else (r.get("time") or 0))
+                for i, r in enumerate(data.get("result") or [])}
+    ab_dir = Path(_tf.mkdtemp(prefix="pi_ab_head_"))
+    try:
+        # Export clean HEAD whitelisted files to temp dir and sync to nb for immediate control run
+        head_tar = subprocess.run(["git", "archive", "HEAD", *present_wl], cwd=str(cwd), capture_output=True, check=True)
+        subprocess.run(["tar", "-xf", "-", "-C", str(ab_dir)], input=head_tar.stdout, check=True)
+        tar_files = " ".join(shlex.quote(f) for f in present_wl)
+        sync_head = f"tar -czf - -C {shlex.quote(str(ab_dir))} {tar_files} | ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(f'mkdir -p {rdir}/code && tar -xzf - -C {rdir}/code')}"
+        subprocess.run(["bash", "-lc", sync_head], check=True, text=True, capture_output=True, timeout=45)
+        p_ctrl = run_ssh_script(script, timeout_s=360)
+        if "===JSON_BEGIN===" in p_ctrl.stdout:
+            ctrl_data = json.loads(p_ctrl.stdout.split("===JSON_BEGIN===", 1)[1].split("===JSON_END===", 1)[0].strip())
+            ctrl_map = {str(r.get("case", i)): float(r.get("raw_time_us") if r.get("raw_time_us") is not None else (r.get("time") or 0))
+                        for i, r in enumerate(ctrl_data.get("result") or [])}
+            ab_deltas = {k: round(cand_map[k] - ctrl_map[k], 4) for k in cand_map if k in ctrl_map}
+            out["ab_back_to_back"] = {
+                "candidate_sum_us": round(sum(cand_map.values()), 4),
+                "champion_head_sum_us": round(sum(ctrl_map.values()), 4),
+                "net_delta_us": round(sum(ab_deltas.values()), 4),
+                "per_case_delta_us": ab_deltas,
+                "verdict": "TRUE_WIN" if sum(ab_deltas.values()) <= -0.05 else ("NOISE_OR_NULL" if sum(ab_deltas.values()) < 0.05 else "TRUE_REGRESSION"),
+            }
+        # Restore candidate files on nb so remote matches working tree
+        sync_back = f"tar -czf - -C {shlex.quote(str(cwd))} {tar_files} | ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(f'mkdir -p {rdir}/code && tar -xzf - -C {rdir}/code')}"
+        subprocess.run(["bash", "-lc", sync_back], check=False, text=True, capture_output=True, timeout=45)
+    except Exception as _ab_e:
+        out["ab_back_to_back"] = {"error": str(_ab_e)[:200]}
+    finally:
+        import shutil as _sh
+        _sh.rmtree(ab_dir, ignore_errors=True)
+
 print(json.dumps(out, ensure_ascii=False, indent=2))
 `;
       try {
-        const res = execFileSync(RAG_PYTHON, ["-c", helperPy], { encoding: "utf-8", timeout: 620000 });
-        return { content: [{ type: "text", text: res.trim() }], details: {} };
+        const { stdout } = await runAsyncCommand(RAG_PYTHON, ["-c", helperPy], {
+          timeoutMs: 900000,
+          signal,
+          onUpdate,
+          label: `ascend_nb_eval(${params.mode})`,
+        });
+        return { content: [{ type: "text", text: stdout.trim() }], details: {} };
       } catch (err: any) {
         return {
           content: [{ type: "text", text: `ascend_nb_eval failed: ${String(err?.stderr || err?.message || err).slice(0, 800)}` }],
@@ -831,11 +1034,40 @@ print(json.dumps(out, ensure_ascii=False, indent=2))
       remote_eval_dir: Type.Optional(Type.String({ description: "Remote fiftyevaluation path on nb (default: ~/fiftyevaluation)" })),
       remote_host: Type.Optional(Type.String({ description: "SSH host alias (default: nb)" })),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const cwd = ctx.cwd || process.cwd();
       const opName = params.operator || "ConfusionTransposeD";
       const host = params.remote_host || DEFAULT_REMOTE_HOST;
       const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
+
+      const dirtyNow = getModifiedGitFiles(cwd);
+      const isNoopRollback =
+        params.action === "rollback" &&
+        dirtyNow.length === 0 &&
+        !hadRealMutationSinceLastVerdict &&
+        /(verif|audit|analy|no code change|no change|certif)/i.test(`${params.hypothesis} ${params.failure_reason || ""}`);
+      if (isNoopRollback) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  ok: false,
+                  noop_blocked: true,
+                  reason:
+                    "NO-OP VERIFICATION/ANALYSIS ROLLBACK BLOCKED: 0 files changed and 0 sweeps ran. " +
+                    "Do NOT pollute RAG Tabu memory or burn sprint budget with empty verification rounds! " +
+                    "Either write & test ONE concrete structural patch (e.g. Host-precomputed Gather table / 32-core balance / schMode_4 split) OR call `ascend_parallel_evolve` to bring 2 fresh adversarial workers!",
+                },
+                null,
+                2
+              ),
+            },
+          ],
+          details: {},
+        };
+      }
 
       const helperPy = `
 import json, subprocess, sys
@@ -853,11 +1085,41 @@ fail = ${JSON.stringify(params.failure_reason || "")}
 host = ${JSON.stringify(host)}
 rdir = ${JSON.stringify(rdir)}
 wl = ${JSON.stringify(WHITELIST_7_SUFFIXES)}
+had_real_mut = ${hadRealMutationSinceLastVerdict || dirtyNow.length > 0 ? "True" : "False"}
 
 sf = cwd / ".opt_sprint_state.json"
 state = json.loads(sf.read_text(encoding="utf-8")) if sf.is_file() else {"operator": op, "promotions": 0, "stalls_by_niche": {}, "history": []}
+prev_champ = state.get("champion") or {}
 last_eval_path = cwd / ".opt_last_eval.json"
 last_eval = json.loads(last_eval_path.read_text(encoding="utf-8")) if last_eval_path.is_file() else None
+
+# Capture real git_diff BEFORE commit/rollback so RAG records exact code mutations
+diff_txt = ""
+try:
+    diff_stat = subprocess.run(["git", "diff", "--stat"], cwd=str(cwd), text=True, capture_output=True, timeout=5).stdout.strip()
+    diff_body = subprocess.run(["git", "diff", "--unified=1"], cwd=str(cwd), text=True, capture_output=True, timeout=5).stdout[:2400]
+    diff_txt = (diff_stat + "\\n" + diff_body).strip()
+except Exception:
+    diff_txt = ""
+
+# Extract per-shape baseline vs candidate deltas for RAG experiment_shapes table!
+per_shape = []
+if last_eval and prev_champ:
+    prev_by_c = {r.get("case"): r for r in (prev_champ.get("result") or []) if r.get("case") is not None}
+    for r in (last_eval.get("result") or []):
+        cid = r.get("case")
+        pr = prev_by_c.get(cid)
+        if cid is not None and pr and r.get("raw_time_us") and pr.get("raw_time_us"):
+            b_u = float(pr["raw_time_us"])
+            c_u = float(r["raw_time_us"])
+            if abs(c_u - b_u) >= 0.03:
+                per_shape.append({
+                    "case_name": f"c{cid}",
+                    "dtype": str(r.get("dtype") or ""),
+                    "baseline_us": round(b_u, 4),
+                    "candidate_us": round(c_u, 4),
+                    "correctness": "pass" if r.get("testcase_status") == "Pass" else "fail",
+                })
 
 if action == "promote":
     if not last_eval:
@@ -871,7 +1133,7 @@ if action == "promote":
     state["operator"] = op
     state["champion_commit"] = head
     state["champion"] = last_eval
-    _fl_us = float((state.get("floor_certificate") or {}).get("empty_task_us") or 0.99)
+    _fl_us = float((state.get("floor_certificate") or {}).get("empty_task_us") or 1.007)
     state["headroom"] = rank_compass_headroom(json.dumps(last_eval), empty_floor_us=_fl_us)
     state["promotions"] = int(state.get("promotions", 0)) + 1
     state.setdefault("stalls_by_niche", {})[niche] = 0
@@ -894,33 +1156,45 @@ state.setdefault("history", []).append({
 })
 sf.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
-svc = AscendRAGService()
-exp = svc.record_experiment(
-    operator=op,
-    hypothesis=f"[{niche}] {hyp}",
-    status=rec_status,
-    failure_reason=fail or None,
-    git_commit=head,
-    soc="Ascend910B4",
-    cann_version="9.2.1",
-    technique=[niche],
-    notes=f"action={action} score={(last_eval or {}).get('score')}",
-)
+exp_id = None
+if action == "promote" or had_real_mut or diff_txt:
+    svc = AscendRAGService()
+    exp = svc.record_experiment(
+        operator=op,
+        hypothesis=f"[{niche}] {hyp}",
+        modification=diff_txt[:1500],
+        git_diff=diff_txt[:2400] or None,
+        per_shape_results=per_shape[:25] or None,
+        status=rec_status,
+        failure_reason=fail or None,
+        git_commit=head,
+        soc="Ascend910B4",
+        cann_version="9.2.1",
+        technique=[niche],
+        notes=f"action={action} score={(last_eval or {}).get('score')} shapes_changed={len(per_shape)}",
+    )
+    exp_id = exp.get("experiment_id")
 stalls_now = int(state["stalls_by_niche"].get(niche, 0))
 print(json.dumps({
     "ok": True,
     "action": action,
     "commit": head,
-    "experiment_id": exp.get("experiment_id"),
+    "experiment_id": exp_id,
+    "recorded_shapes": len(per_shape),
     "champion_score": (state.get("champion") or {}).get("score"),
     "niche_stalls": stalls_now,
     "breakthrough_mode_triggered": stalls_now >= 2,
 }, ensure_ascii=False, indent=2))
 `;
       try {
-        const res = execFileSync(RAG_PYTHON, ["-c", helperPy], { encoding: "utf-8", timeout: 45000 });
+        const { stdout } = await runAsyncCommand(RAG_PYTHON, ["-c", helperPy], {
+          timeoutMs: 90000,
+          signal,
+          onUpdate,
+          label: `ascend_git_verdict(${params.action})`,
+        });
+        hadRealMutationSinceLastVerdict = false;
         if (params.action === "promote") {
-          // Return to primary official DeepSeek model after a heterogeneous breakthrough win
           const primary = ctx.modelRegistry?.find?.(FAILOVER_RING[0][0], FAILOVER_RING[0][1]);
           if (primary && ctx.model?.id !== FAILOVER_RING[0][1]) {
             await pi.setModel(primary);
@@ -933,7 +1207,7 @@ print(json.dumps({
           heterogeneousSwitchDone = false;
         }
         refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt);
-        return { content: [{ type: "text", text: res.trim() }], details: {} };
+        return { content: [{ type: "text", text: stdout.trim() }], details: {} };
       } catch (err: any) {
         return {
           content: [{ type: "text", text: `ascend_git_verdict failed: ${String(err?.stderr || err?.message || err).slice(0, 800)}` }],
@@ -965,7 +1239,7 @@ print(json.dumps({
       remote_eval_dir: Type.Optional(Type.String()),
       remote_host: Type.Optional(Type.String()),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const cwd = ctx.cwd || process.cwd();
       const rel = params.target_file.replace(/\\/g, "/");
       if (!WHITELIST_7_SUFFIXES.some((sfx) => rel.endsWith(sfx))) {
@@ -983,36 +1257,68 @@ print(json.dumps({
       const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
       const origContent = fs.readFileSync(absTarget, "utf-8");
       const results: any[] = [];
+      const isHostOnly = rel.startsWith("op_host/");
+      hadRealMutationSinceLastVerdict = true;
 
-      // nb containers ship without rsync — push single files via `ssh cat > path` (expanding leading ~/).
-      const pushFile = (localFile: string, remotePath: string) => {
+      // Async push single file via ssh (non-blocking!)
+      const pushFile = async (localFile: string, remotePath: string) => {
         const remoteExpr = remotePath.startsWith("~/")
           ? `"$HOME/${remotePath.slice(2).replace(/"/g, '\\"')}"`
           : `'${remotePath.replace(/'/g, "'\\''")}'`;
-        execFileSync("ssh", ["-o", "BatchMode=yes", host, `cat > ${remoteExpr}`], {
+        await runAsyncCommand("ssh", ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", host, `cat > ${remoteExpr}`], {
           input: fs.readFileSync(localFile),
-          timeout: 30000,
+          timeoutMs: 30000,
+          signal,
+          label: "ssh push",
         });
       };
 
       try {
-        for (const v of params.variants.slice(0, 8)) {
+        const list = params.variants.slice(0, 8);
+        for (let vi = 0; vi < list.length; vi++) {
+          const v = list[vi];
           if (!origContent.includes(v.find)) {
             results.push({ label: v.label, status: "SKIP_NOT_FOUND" });
             continue;
           }
+          onUpdate?.({
+            content: [{ type: "text", text: `[ascend_nb_sweep ${vi + 1}/${list.length}] testing '${v.label}' (${isHostOnly ? "fast incremental host-only" : "full kernel"} build)...` }],
+            details: {},
+          });
           const mutated = origContent.replace(v.find, v.replace);
           const tmpFile = path.join("/tmp", `pi_sweep_${Date.now()}_${path.basename(rel)}`);
           fs.writeFileSync(tmpFile, mutated, "utf-8");
           try {
-            pushFile(tmpFile, `${rdir.replace(/\/$/, "")}/code/${rel}`);
+            await pushFile(tmpFile, `${rdir.replace(/\/$/, "")}/code/${rel}`);
             const outJson = `/tmp/pi_sw_${Date.now()}.json`;
             const pMode = params.profile_mode || "warm";
-            const script = `set -euo pipefail\nexport PATH="/opt/venv/bin:/usr/local/bin:$PATH"\ncd ${rdir}\nsource env.sh\npython3 harness/judge_npu.py --build --msprof --profile-mode ${pMode} --rounds 2 --only ${params.only_cases} --out-json ${outJson}\necho ===J===\ncat ${outJson}\nrm -f ${outJson}\n`;
-            const p = execFileSync("ssh", ["-o", "BatchMode=yes", host, "bash -s"], {
+            // 40x FASTER host-only incremental rebuild (~2-3s vs 95s!) when sweeping op_host/*.cpp!
+            const buildStep = isHostOnly
+              ? [
+                  `INC_OK=0`,
+                  `if [ -f code/build/Makefile ] && [ -f code/build/op_host/libcust_opmaster_rt2.0.so ]; then`,
+                  `  if cmake --build code/build --target cust_opmaster_rt2.0 --parallel 8 >/tmp/pi_sw_inc.log 2>&1; then`,
+                  `    for d in code/build/packages/vendors/*/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64 code/build/packages/vendors/*/op_impl/ai_core/tbe/op_tiling; do`,
+                  `      [ -d "$d" ] && cp -f code/build/op_host/libcust_opmaster_rt2.0.so "$d/" 2>/dev/null || true`,
+                  `    done`,
+                  `    INC_OK=1`,
+                  `  fi`,
+                  `fi`,
+                  `if [ "$INC_OK" = "1" ]; then`,
+                  `  python3 harness/judge_npu.py --msprof --profile-mode ${pMode} --rounds 2 --only ${params.only_cases} --out-json ${outJson}`,
+                  `else`,
+                  `  python3 harness/judge_npu.py --build --msprof --profile-mode ${pMode} --rounds 2 --only ${params.only_cases} --out-json ${outJson}`,
+                  `fi`,
+                ].join("\n")
+              : `python3 harness/judge_npu.py --build --msprof --profile-mode ${pMode} --rounds 2 --only ${params.only_cases} --out-json ${outJson}`;
+
+            const script = `set -euo pipefail\nexport PATH="/opt/venv/bin:/usr/local/bin:$PATH"\ncd ${rdir}\nsource env.sh\n${buildStep}\necho ===J===\ncat ${outJson}\nrm -f ${outJson} /tmp/pi_sw_inc.log\n`;
+            const { stdout: p } = await runAsyncCommand("ssh", ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", host, "bash -s"], {
               input: script,
-              encoding: "utf-8",
-              timeout: 240000,
+              timeoutMs: 300000,
+              signal,
+              onUpdate,
+              label: `sweep:${v.label}`,
             });
             const raw = p.split("===J===")[1]?.trim() || "{}";
             const d = JSON.parse(raw);
@@ -1045,16 +1351,15 @@ print(json.dumps({
           }
         }
       } finally {
-        // Always restore original file on nb
         try {
-          pushFile(absTarget, `${rdir.replace(/\/$/, "")}/code/${rel}`);
+          await pushFile(absTarget, `${rdir.replace(/\/$/, "")}/code/${rel}`);
         } catch {
           // ignore
         }
       }
 
       results.sort((a, b) => (a.status === "Pass" ? 0 : 1) - (b.status === "Pass" ? 0 : 1) || (a.sum_us ?? 1e9) - (b.sum_us ?? 1e9));
-      return { content: [{ type: "text", text: JSON.stringify({ target_file: rel, only_cases: params.only_cases, ranked_variants: results }, null, 2) }], details: {} };
+      return { content: [{ type: "text", text: JSON.stringify({ target_file: rel, host_incremental: isHostOnly, only_cases: params.only_cases, ranked_variants: results }, null, 2) }], details: {} };
     },
   });
 
@@ -1071,7 +1376,7 @@ print(json.dumps({
       remote_eval_dir: Type.Optional(Type.String()),
       remote_host: Type.Optional(Type.String()),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const host = params.remote_host || DEFAULT_REMOTE_HOST;
       const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
       const opName = params.operator || "ConfusionTransposeD";
@@ -1132,8 +1437,13 @@ finally:
     shutil.rmtree(ltmp, ignore_errors=True)
 `;
       try {
-        const res = execFileSync(RAG_PYTHON, ["-c", helperPy], { encoding: "utf-8", timeout: 200000 });
-        return { content: [{ type: "text", text: res.trim() }], details: {} };
+        const { stdout } = await runAsyncCommand(RAG_PYTHON, ["-c", helperPy], {
+          timeoutMs: 240000,
+          signal,
+          onUpdate,
+          label: `ascend_nb_msprof(c${cid})`,
+        });
+        return { content: [{ type: "text", text: stdout.trim() }], details: {} };
       } catch (err: any) {
         return { content: [{ type: "text", text: `ascend_nb_msprof failed: ${String(err?.stderr || err?.message || err).slice(0, 600)}` }], details: {} };
       }
@@ -1153,6 +1463,7 @@ finally:
       target_cases: Type.String({ description: "Comma-separated target case IDs (e.g. '31,32,33' or '0,1,2,3,4')" }),
       profile_mode: Type.Optional(Type.Union([Type.Literal("warm"), Type.Literal("cold"), Type.Literal("l2cold")], { description: "Hardware msprof race metric (default: warm; use cold for Axis B, l2cold for Axis C)" })),
       hint: Type.Optional(Type.String({ description: "Specific ISA/msprof bottleneck clue to hand both parallel islands" })),
+      incumbent_claim: Type.Optional(Type.String({ description: "The previous engineer's closure/saturation claim that Adversarial Island 2 must try to FALSIFY with working code" })),
       models: Type.Optional(
         Type.Array(Type.String(), {
           description: "2 Pi --model specs (default: ['cc-switch-deep-seek/deepseek-flash', 'work2api/workbuddy/minimax-m4'])",
@@ -1161,10 +1472,11 @@ finally:
       remote_eval_dir: Type.Optional(Type.String()),
       remote_host: Type.Optional(Type.String()),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const cwd = ctx.cwd || process.cwd();
       const host = params.remote_host || DEFAULT_REMOTE_HOST;
       const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
+      hadRealMutationSinceLastVerdict = true;
       const models = (params.models && params.models.length >= 2)
         ? params.models.slice(0, 2)
         : ["cc-switch-deep-seek/deepseek-flash", "work2api/workbuddy/minimax-m4"];
@@ -1180,6 +1492,7 @@ repo = Path(${JSON.stringify(cwd)})
 niche = ${JSON.stringify(params.niche)}
 only_cases = ${JSON.stringify(params.target_cases)}
 hint = ${JSON.stringify(params.hint || "")}
+incumbent_claim = ${JSON.stringify(params.incumbent_claim || "")}
 models = ${JSON.stringify(models)}
 host = ${JSON.stringify(host)}
 rdir = ${JSON.stringify(rdir)}
@@ -1190,9 +1503,15 @@ def run_island(idx, model_spec):
     wt = Path(tempfile.mkdtemp(prefix=f"pi_evo_i{idx}_"))
     br = f"pi-evo-i{idx}-{int(time.time())}"
     subprocess.run(["git", "worktree", "add", "-b", br, str(wt), "HEAD"], cwd=str(repo), check=True, capture_output=True)
+    role_brief = (
+        "ROLE: Vector/ISA Architect — replace scalar loops or bloated dispatch with hardware Vector ops (Host-precomputed uint32 Gather index tables in tilingData -> 1-burst DataCopy -> Vector Gather / VNCHWCONV, or compile-time-folded zero-GM-read exact tiling_key kernels, or zero-spill schMode split)."
+        if idx == 0 else
+        f"ROLE: ADVERSARIAL ASSUMPTION BREAKER — The previous engineer claimed: '{incumbent_claim or 'this cluster is saturated/closed'}'. Assume they overlooked ONE small hidden assumption (e.g., Host tiling is FREE so Gather tables can be precomputed on Host; exact 32-core vs 40-core tile balance; different UB layout or pipe overlap). Your ONLY job is to FALSIFY their claim with working compiled code!"
+    )
     prompt = (
-        f"[MAP-Elites Parallel Island {idx+1} | Model={model_spec} | Niche={niche} | Cases={only_cases}]\\n"
-        f"Bottleneck clue: {hint or 'Inspect ISA/tiling for this niche.'}\\n"
+        f"[MAP-Elites Adversarial Island {idx+1} | Model={model_spec} | Niche={niche} | Cases={only_cases}]\\n"
+        f"{role_brief}\\n"
+        f"Bottleneck clue: {hint or 'Inspect ISA/tiling/kernel for this cluster.'}\\n"
         f"Rules: Edit ONLY within the 7 whitelisted files ({wl}). Make ONE bold structural/microarchitectural improvement "
         f"for cases {only_cases}. Run audit_ascendc_kernel on edited kernel files. Do NOT run remote eval yourself — just apply the clean patch and summarize your hypothesis in 2 lines."
     )
@@ -1200,7 +1519,7 @@ def run_island(idx, model_spec):
     try:
         cp = subprocess.run(
             ["pi", "-p", "--no-session", "--mode", "json", "--model", model_spec, "--thinking", "max", prompt],
-            cwd=str(wt), text=True, capture_output=True, timeout=300
+            cwd=str(wt), text=True, capture_output=True, timeout=900
         )
         st = subprocess.check_output(["git", "status", "--porcelain"], cwd=str(wt), text=True)
         changed = [l[3:].strip().split(" -> ")[-1].strip('"') for l in st.splitlines() if len(l) >= 4 and not l[3:].strip().startswith(".opt_")]
@@ -1223,8 +1542,10 @@ def run_island(idx, model_spec):
             else:
                 res["ok"] = True
                 res["changed"] = changed
+    except subprocess.TimeoutExpired:
+        res["reason"] = "TIMEOUT_AFTER_900S (island exceeded 15-minute budget)"
     except Exception as exc:
-        res["reason"] = str(exc)[:300]
+        res["reason"] = f"{type(exc).__name__}: {str(exc)[:260]}"
     return res
 
 # Run both heterogeneous islands in parallel!
@@ -1289,8 +1610,13 @@ finally:
         subprocess.run(["git", "branch", "-D", isl["branch"]], cwd=str(repo), capture_output=True)
 `;
       try {
-        const res = execFileSync(RAG_PYTHON, ["-c", helperPy], { encoding: "utf-8", timeout: 720000 });
-        return { content: [{ type: "text", text: res.trim() }], details: {} };
+        const { stdout } = await runAsyncCommand(RAG_PYTHON, ["-c", helperPy], {
+          timeoutMs: 2400000,
+          signal,
+          onUpdate,
+          label: `ascend_parallel_evolve(${params.niche})`,
+        });
+        return { content: [{ type: "text", text: stdout.trim() }], details: {} };
       } catch (err: any) {
         return { content: [{ type: "text", text: `ascend_parallel_evolve failed: ${String(err?.stderr || err?.message || err).slice(0, 600)}` }], details: {} };
       }
@@ -1311,7 +1637,7 @@ finally:
       remote_eval_dir: Type.Optional(Type.String()),
       remote_host: Type.Optional(Type.String()),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const cwd = ctx.cwd || process.cwd();
       const host = params.remote_host || DEFAULT_REMOTE_HOST;
       const rdir = params.remote_eval_dir || DEFAULT_REMOTE_EVAL_DIR;
@@ -1524,9 +1850,14 @@ print(json.dumps({
 }, ensure_ascii=False, indent=2))
 `;
       try {
-        const res = execFileSync(RAG_PYTHON, ["-c", helperPy], { encoding: "utf-8", timeout: 960000 });
+        const { stdout } = await runAsyncCommand(RAG_PYTHON, ["-c", helperPy], {
+          timeoutMs: 1200000,
+          signal,
+          onUpdate,
+          label: "ascend_floor_peel",
+        });
         refreshFooterStatus(ctx, autoRoundsThisPrompt, sprintActiveThisPrompt);
-        return { content: [{ type: "text", text: res.trim() }], details: {} };
+        return { content: [{ type: "text", text: stdout.trim() }], details: {} };
       } catch (err: any) {
         return {
           content: [{ type: "text", text: `ascend_floor_peel failed: ${String(err?.stderr || err?.message || err).slice(0, 700)}` }],

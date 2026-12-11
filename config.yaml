@@ -80,7 +80,7 @@ hardware_profiles:
     bf16_cube_tflops: 234.61       # Empirically measured 4096^3 BF16 GEMM on real 910B4
     fp16_vector_tflops: 15.36      # 40 AIV * 128 fp16/cycle * 1.5 GHz * 2 FMA
     fp32_vector_tflops: 7.68       # 40 AIV * 64 fp32/cycle * 1.5 GHz * 2 FMA
-    min_launch_us: 1.58            # Empirically measured queued pure-device AI Core vector floor
+    min_launch_us: 1.007           # Live-verified CANN 9.2.1 Ascend910B4 empty-kernel floor (0.515us STARS + 0.492us BiSheng ABI)
     min_copy_us: 0.88              # Empirically measured queued pure-device copy floor
     host_dispatch_us: 74.06        # Unqueued host-sync dispatch overhead
     align_bytes: 32

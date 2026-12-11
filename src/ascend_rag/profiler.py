@@ -14,7 +14,7 @@ from .db import get_connection
 
 BOTTLENECK_PLAYBOOKS: dict[str, dict[str, Any]] = {
     "launch_overhead": {
-        "diagnosis": "小 Shape / Launch 与 Host 调度开销主导，纯设备时间接近 910B4 实测向量发射底线 (~1.58us)。",
+        "diagnosis": "小 Shape / Launch 与 ABI 发射开销主导，纯设备时间已贴近 910B4 CANN 9.2.1 实测空核底线 (~1.007us = 0.515us STARS + 0.492us BiSheng ABI)。",
         "actions": [
             "消除 Host 侧动态 Tiling 计算，对已知 50 个测评点使用 O(1) 静态预计算 Tiling 查表。",
             "检查并消除非原子覆写分支上的多余 workspace InitOutput / aclrtMemset / 隐式同步。",
@@ -288,7 +288,7 @@ def analyze_msprof(
 
     total_bytes = (read_bytes or 0) + (write_bytes or 0)
     l2_bytes = int(hw.get("l2_bytes", 100663296))
-    min_launch_us = float(hw.get("min_launch_us", 1.58))
+    min_launch_us = float(hw.get("min_launch_us", 1.007))
 
     # Peak bandwidth depends on cold_l2 vs warm_l2 (and whether working set fits inside 96MB L2)
     hbm_eff_gbs = float(hw.get("aicore_hbm_effective_gbs") or hw.get("hbm_effective_gbs", 527.93))
@@ -348,12 +348,14 @@ def analyze_msprof(
         imbalance = round(float(m["core_max_us"]) / float(m["core_min_us"]), 3)
 
     detected: list[tuple[float, str]] = []
-    if actual_us is not None and actual_us <= min_launch_us * 3.0 and (mem_bound_us or 0.0) <= min_launch_us * 1.5:
+    # Only flag launch_overhead as primary when actual_us is truly near T_empty (<= 1.25x min_launch_us)
+    # AND scalar compute is NOT dominating (never misclassify a 1.62us 61%-scalar micro kernel as "saturated launch_overhead"!)
+    if actual_us is not None and actual_us <= min_launch_us * 1.25 and (mem_bound_us or 0.0) <= min_launch_us * 1.25 and scalar < 0.35:
         detected.append((0.96, "launch_overhead"))
     if imbalance >= 1.25:
         detected.append((min(0.95, 0.58 + (imbalance - 1.0) * 0.4), "load_imbalance"))
     if scalar >= 0.35:
-        detected.append((0.64 + scalar * 0.4, "scalar_overhead"))
+        detected.append((0.72 + scalar * 0.4, "scalar_overhead"))
     if bank_c >= 0.15 or _norm_ratio(m.get("bankgroup_conflict_ratio")) >= 0.05:
         detected.append((0.76 + max(bank_c, _norm_ratio(m.get("bankgroup_conflict_ratio"))) * 0.3, "bank_conflict"))
     # Pure memory-bound saturation (e.g. mte2>=80% & vec<20%): aiv_vec_wait_ratio is just Vector waiting on full MTE2, NOT a pipeline bubble!
