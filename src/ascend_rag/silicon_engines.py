@@ -586,24 +586,51 @@ def rank_compass_headroom(
         x for x in real_headroom_cases
         if (x.get("block_num") is None or int(x["block_num"]) <= 1)
     ]
+    # Axis B: Cold-ICache Wall (real official platform runs 5 iters, NOT 40 warmups!
+    # Cutting cold_delta_us from +0.65us -> <0.15us breaks the fixed +2.58us calibration wall on the real platform!)
+    cluster_cold_icache = [
+        a for a in analyzed
+        if a.get("status") == "Pass"
+        and (
+            (a.get("cold_delta_us") is not None and float(a["cold_delta_us"]) >= 0.25)
+            or (a.get("cold_icm") is not None and float(a["cold_icm"]) >= 0.10)
+        )
+    ]
+    # Axis C: Cold-L2 HBM Roofline (never hide c31 as "warm-saturated" when Cold-L2 is only 52% of 1,088 GB/s!)
     cluster_hbm = [
         a for a in analyzed
         if a.get("status") == "Pass"
-        and a.get("tbest_us") is not None
-        and a["tbest_us"] > 4.5
-        and (a.get("case_score") or 0.0) < 97.5
+        and (
+            (a.get("hbm_roofline_pct") is not None and float(a["hbm_roofline_pct"]) < 80.0 and (a.get("tbest_us") or 0.0) > 4.5)
+            or (a.get("tbest_us") is not None and a["tbest_us"] > 4.5 and (a.get("case_score") or 0.0) < 97.5)
+        )
     ]
 
-    def _summarize_cluster(name: str, cases: list[dict[str, Any]], strategy: str) -> dict[str, Any]:
+    cold_deltas = [float(v.get("cold_delta_us", 0.0)) for v in cold_probe.values() if isinstance(v, dict) and v.get("cold_delta_us") is not None]
+    cold_icms = [float(v.get("cold_icm", 0.0)) * 100.0 for v in cold_probe.values() if isinstance(v, dict) and v.get("cold_icm") is not None]
+    large_hbm_pcts = [
+        float(v.get("roofline_pct", 0.0))
+        for v in hbm_probe.values()
+        if isinstance(v, dict) and float(v.get("bytes", 0)) >= 1048576 and v.get("roofline_pct") is not None
+    ]
+    mean_cold_delta_us = round(sum(cold_deltas) / len(cold_deltas), 4) if cold_deltas else None
+    mean_cold_icm_pct = round(sum(cold_icms) / len(cold_icms), 2) if cold_icms else None
+    mean_cold_l2_roofline_pct = round(sum(large_hbm_pcts) / len(large_hbm_pcts), 2) if large_hbm_pcts else None
+
+    def _summarize_cluster(name: str, cases: list[dict[str, Any]], strategy: str, axis: str = "A_warm", extra_pts: float | None = None) -> dict[str, Any]:
         ids = [c["case_id"] for c in cases]
-        harv = round(sum(harvestable_pts_by_case.get(c["case_id"], 0.0) for c in cases), 3)
+        harv = round(sum(harvestable_pts_by_case.get(c["case_id"], 0.0) for c in cases), 3) if extra_pts is None else round(extra_pts, 3)
         rec = round(sum(float(c.get("recoverable_total_pts") or 0.0) for c in cases), 3)
-        ex_us = round(
-            sum(max(0.0, (c.get("raw_time_us") or c.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US) for c in cases),
-            3,
-        )
+        if axis == "B_cold_icache":
+            ex_us = round(sum(max(0.0, float(c.get("cold_delta_us") or 0.0)) for c in cases), 3)
+        else:
+            ex_us = round(
+                sum(max(0.0, (c.get("raw_time_us") or c.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US) for c in cases),
+                3,
+            )
         return {
             "cluster": name,
+            "axis": axis,
             "case_count": len(ids),
             "case_ids": ids,
             "only_cases_arg": ",".join(str(i) for i in ids),
@@ -613,22 +640,40 @@ def rank_compass_headroom(
             "recommended_attack": strategy,
         }
 
+    # Estimate real-platform Cold-ICache points at stake (when mean_cold_delta_us > 0.15us across 45 micro cases)
+    cold_icache_platform_pts = (
+        round(min(16.0, max(0.0, (mean_cold_delta_us - 0.12) * 22.0)), 3)
+        if mean_cold_delta_us is not None
+        else 0.0
+    )
+
     cluster_action_plan = [
         c for c in [
+            _summarize_cluster(
+                "cluster_cold_icache_wall",
+                cluster_cold_icache,
+                "CRITICAL FOR 100-PT REAL PLATFORM SCORE: Real judge runs 5 iters (cold ICache, NOT 40 warmups)! Shrink micro .text < 1.5KiB, eliminate 97KB x 11 fatbin bloat / unused schMode templates, remove schMode_4 13.2KiB/743-spill bloat, and drop cold_delta_us from +0.65us -> <0.15us (breaks 3.28us platform barrier!).",
+                axis="B_cold_icache",
+                extra_pts=cold_icache_platform_pts,
+            ),
             _summarize_cluster(
                 "cluster_multicore_backfire",
                 cluster_mc,
                 "Collapse small/medium tensors (<=64KB) from blk=2..8 to blk=1 single-core vectorized UB path (eliminates +0.4~0.6us STARS fanout overhead); sweep blk=1 vs 2 via ascend_nb_sweep.",
+                axis="A_warm",
             ),
             _summarize_cluster(
                 "cluster_scalar_micro_excess",
                 cluster_scalar,
                 "Replace scalar UB permutation loops (msprof scalar_ratio 47%-73%) with Vector Gather / GatherMask / 16x16 VNCHWCONV + remove dead trailing MTE3_MTE2 sync in micro kernels.",
+                axis="A_warm",
             ),
             _summarize_cluster(
                 "cluster_hbm_large",
                 cluster_hbm,
-                "Optimize 40-AIV load balance, 512B Bank-Group +256B UB stride, HBM coalesced bursts, and split bloated ROT schMode_4 (13.2KiB / 743 spills) to push Cold-L2 HBM >= 85% of 1,088 GB/s.",
+                "Push Cold-L2 HBM bandwidth on 2-4MiB cases (c31/c32/c33) from 34%-52% -> >=80% of 1,088 GB/s via 40-AIV balance, 512B Bank-Group +256B UB stride, coalesced bursts, and splitting bloated schMode_4 (13.2KiB / 743 spills).",
+                axis="C_cold_l2_hbm",
+                extra_pts=round(max(sum(harvestable_pts_by_case.get(c["case_id"], 0.0) for c in cluster_hbm), len(cluster_hbm) * 1.2), 3),
             ),
         ]
         if c["case_count"] > 0
@@ -639,6 +684,9 @@ def rank_compass_headroom(
         sum(max(0.0, (x.get("raw_time_us") or x.get("time_us") or 0.0) - EMPTY_KERNEL_FLOOR_RAW_US) for x in real_headroom_cases),
         3,
     )
+    axis_a_sat = (total_harvestable_pts <= 0.8 and total_real_excess_micro_us <= 1.5)
+    axis_b_sat = (mean_cold_delta_us is None or mean_cold_delta_us <= 0.15)
+    axis_c_sat = (mean_cold_l2_roofline_pct is None or mean_cold_l2_roofline_pct >= 80.0)
 
     return {
         "overall_status": data.get("status", "Unknown"),
@@ -658,6 +706,15 @@ def rank_compass_headroom(
             "harvestable_pts_above_empty_floor": round(total_harvestable_pts, 3),
             "unbreakable_floor_gap_pts_below_100": round(floor_gap_pts, 3),
             "total_real_excess_micro_us": total_real_excess_micro_us,
+            "three_axis_scorecard": {
+                "axis_a_warm_score": round(total_score, 3),
+                "axis_a_warm_ceil_fixed_offset": round(max_physical_score, 3),
+                "axis_b_mean_cold_delta_us": mean_cold_delta_us,
+                "axis_b_mean_cold_icm_pct": mean_cold_icm_pct,
+                "axis_b_est_platform_pts_at_stake": cold_icache_platform_pts,
+                "axis_c_mean_cold_l2_roofline_pct": mean_cold_l2_roofline_pct,
+                "all_3_axes_saturated": (axis_a_sat and axis_b_sat and axis_c_sat),
+            },
             "top_real_excess_above_empty_floor": [
                 {
                     "case_id": x["case_id"],
@@ -670,8 +727,8 @@ def rank_compass_headroom(
             "total_excess_us_above_floor": round(total_excess_us, 3),
             "total_excess_cycles_at_1650mhz": total_excess_cycles,
             "physically_saturated": (
-                (total_recoverable <= 1.0 and within_5pct >= int(n_cases * 0.92))
-                or (total_harvestable_pts <= 0.8 and total_real_excess_micro_us <= 1.5 and len(cluster_hbm) == 0)
+                (total_recoverable <= 1.0 and within_5pct >= int(n_cases * 0.92) and axis_b_sat and axis_c_sat)
+                or (axis_a_sat and axis_b_sat and axis_c_sat)
             ),
         },
         "saturated_cases_count": len(saturated_ids),

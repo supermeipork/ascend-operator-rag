@@ -149,17 +149,19 @@ const AUTONOMOUS_SPRINT_PROTOCOL = [
   '   - If `common_mode_floor_detected: true` AND `floor_certificate` is not yet recorded in `.opt_sprint_state.json`: IMMEDIATELY call `ascend_floor_peel()`!',
   "   - If `ascend_floor_peel` discovers a global floor lever (`global_lever_found: true`, saving >=0.05us across all micro cases), apply that global lever FIRST (harvests +5~+15 pts in one round!).",
   "   - Otherwise lock the proven `T_empty` floor so you NEVER waste rounds chasing phantom ns on cases already within 0.15us of `T_empty`.",
-  "3. PHASE 1 (Root-Cause Clustered Batch Harvest — NEVER waste 80s compile on 1 noisy case!):",
-  "   - Pick the #1 cluster from `cluster_action_plan` (highest `harvestable_pts_above_floor`):",
-  "     * `cluster_multicore_backfire`: collapse ALL 2-64KB blk>1 cases (`blk=2..8`) to blk=1 vectorized UB path (or sweep blk=1 vs 2 via `ascend_nb_sweep`) in ONE batch round (+2~+3.5 pts!).",
-  "     * `cluster_scalar_micro_excess`: batch-vectorize 4-6 scalar-loop micro cases per round (`VNCHWCONV` 16x16 / `Gather` uint32 offset table / `GatherMask` / 32B aligned `DataCopy` + drop trailing `MTE3_MTE2` sync) (+1.5~+3 pts/round!).",
-  "     * `cluster_hbm_large`: optimize Cold-L2 HBM (1,088 GB/s), 512B Bank-Group `+256B`, 40-AIV balance, and split bloated `schMode_4` (13.2KiB / 743 spills).",
+  "3. PHASE 1 (3-Axis True-Platform Clustered Batch Harvest — Chase 100 pts on REAL Platform, NOT just Warm Pass A!):",
+  "   - CRITICAL REAL-PLATFORM INSIGHT: The official platform runs 5 iterations (Cold ICache + Cold L2), NOT 40 warmups! Fixed +2.58us local offset hides Cold-ICache wins (`+0.63~1.46us` penalty on R14) and Cold-L2 HBM wins (`c31/32/33` are only 34%-52% of 1,088 GB/s!).",
+  "   - Pick the #1 cluster from `cluster_action_plan` across ALL 3 real-platform axes:",
+  "     * Axis B `cluster_cold_icache_wall` (BREAKS 84 -> 95-100 ON REAL PLATFORM!): shrink micro `.text < 1.5KiB`, cut 97KB x 11 fatbin / template bloat, eliminate `schMode_4` 13.2KiB / 743 spills, drive `mean_cold_delta_us` from `+0.74us -> <0.15us`!",
+  "     * Axis A `cluster_multicore_backfire`: collapse ALL 2-64KB blk>1 cases (`blk=2..8`) to blk=1 vectorized UB path (+3.4 pts!).",
+  "     * Axis A `cluster_scalar_micro_excess`: batch-vectorize 4-6 scalar-loop micro cases per round (`VNCHWCONV` / `Gather` / `GatherMask` + drop trailing `MTE3_MTE2` sync) (+6.3 pts!).",
+  "     * Axis C `cluster_hbm_large`: push Cold-L2 HBM on `c31/c32/c33` from `34-52% -> >=80%` of 1,088 GB/s via 40-AIV balance + 512B Bank `+256B` + zero-spill ROT.",
   "   - Always check `build_optimization_brief` Tabu List FIRST, verify AscendC APIs via `lookup_cann_header`, solve UB/512B bank layouts via `solve_ub_schedule`.",
-  "4. 4-STAGE FUNNEL & PARETO VERDICT:",
+  "4. 4-STAGE FUNNEL & 3-AXIS PARETO VERDICT:",
   '   - Screen fast on the cluster: `ascend_nb_eval(mode="fast", only_cases="<cluster_only_cases_arg>")`.',
-  '   - If cluster sum_us drops meaningfully: gate full `ascend_nb_eval(mode="compass", run_multiseed=(promotions % 5 == 4))`.',
+  '   - Gate full: `ascend_nb_eval(mode="compass", run_multiseed=(promotions % 5 == 4))`.',
   '   - Call `ascend_git_verdict(action="promote"|"rollback", niche="<cluster_name>", hypothesis=..., failure_reason=...)` on EVERY tested round!',
-  "   - Only promote when verdict is `PROMOTE_READY` (`50/50 Pass`, score gain >= +0.05, Pass B cold-ICache <= +0.08us, Pass C cold-L2 <= -1.5%).",
+  "   - 3-Axis `PROMOTE_READY`: `50/50 Pass`, NO axis regresses (`A >= -0.05`, `B <= +0.08us`, `C <= -1.5%`), AND AT LEAST ONE axis achieves a real breakthrough (`A >= +0.05` OR `B mean_cold_gain >= +0.05us` OR `C mean_hbm_gain >= +2.5%`)!",
   "5. PHASE 2 (2-Stall Dual-Model Breakthrough) & PHASE 3 (Physical Optimality Certificate):",
   "   - After `>= 2` stalls on a cluster, STOP constant tweaks: call `ascend_nb_msprof(case_id=<worst_in_cluster>)` + `ascend_parallel_evolve(niche=..., target_cases=...)` to fork Official DeepSeek V4.1 Flash + MiniMax-M4 in parallel git worktrees and splice the winning redesign!",
   "   - When `optimality_certificate.physically_saturated: true` (all clusters harvested to physical floor), STOP and output the exact Physical Optimality Certificate (`Actual Score` vs `Max Physical Score at T_empty` vs `Unbreakable Floor Gap`).",
@@ -302,15 +304,17 @@ function refreshFooterStatus(ctx: any, autoRounds = 0, sprintActive = false) {
       const hr = st.headroom || {};
       const cert = hr.optimality_certificate || {};
       const cl0 = (hr.cluster_action_plan || [])[0];
+      const tri = cert.three_axis_scorecard || {};
       const scVal = st.champion?.estimated_total_score ?? st.champion?.score ?? "?";
-      const ceilVal = cert.max_physical_score_at_empty_floor ?? "?";
-      const clTag = cl0 ? ` cl=${String(cl0.cluster).replace("cluster_", "")}(${cl0.case_count})` : "";
+      const bVal = tri.axis_b_mean_cold_delta_us != null ? ` B=+${Number(tri.axis_b_mean_cold_delta_us).toFixed(2)}us` : "";
+      const cVal = tri.axis_c_mean_cold_l2_roofline_pct != null ? ` C=${Math.round(Number(tri.axis_c_mean_cold_l2_roofline_pct))}%` : "";
+      const clTag = cl0 ? ` cl=${String(cl0.cluster).replace("cluster_", "")}` : "";
       sprintPart =
-        `score=${scVal}/${ceilVal}c prom=${st.promotions ?? 0}` +
-        (sprintActive ? ` auto=${autoRounds}/${MAX_AUTO_ROUNDS}` : "") +
+        `A=${scVal}${bVal}${cVal} p=${st.promotions ?? 0}` +
+        (sprintActive ? ` r=${autoRounds}/${MAX_AUTO_ROUNDS}` : "") +
         clTag;
     }
-    ctx.ui?.setStatus?.("ascend-machine", `910B4 v5.0 | ${mId}:${th} | ${sprintPart}`);
+    ctx.ui?.setStatus?.("ascend-machine", `910B4 v6.0 | ${mId}:${th} | ${sprintPart}`);
   } catch {
     // ignore in non-TUI mode
   }
@@ -747,16 +751,26 @@ if sf.is_file() and mode == "compass":
         gain = c_sc - b_sc
         c_cold = (data.get("opt_compass") or {}).get("cold_icache_probe") or {}
         b_cold = (champ.get("opt_compass") or {}).get("cold_icache_probe") or {}
-        worst_b = max((float(c_cold[k].get("cold_icache_us",0)) - float(b_cold[k].get("cold_icache_us",0)) for k in c_cold if k in b_cold), default=0.0)
+        cold_diffs = [float(c_cold[k].get("cold_icache_us", 0)) - float(b_cold[k].get("cold_icache_us", 0)) for k in c_cold if k in b_cold]
+        worst_b = max(cold_diffs, default=0.0)
+        mean_b_gain = (-sum(cold_diffs) / len(cold_diffs)) if cold_diffs else 0.0
         c_hbm = (data.get("opt_compass") or {}).get("cold_l2_hbm_probe") or {}
         b_hbm = (champ.get("opt_compass") or {}).get("cold_l2_hbm_probe") or {}
-        worst_c = max((float(b_hbm[k].get("roofline_pct",0)) - float(c_hbm[k].get("roofline_pct",0)) for k in c_hbm if k in b_hbm), default=0.0)
-        if gain >= 0.05 and worst_b <= 0.08 and worst_c <= 1.5:
+        hbm_drops = [float(b_hbm[k].get("roofline_pct", 0)) - float(c_hbm[k].get("roofline_pct", 0)) for k in c_hbm if k in b_hbm]
+        worst_c = max(hbm_drops, default=0.0)
+        large_hbm_gains = [float(c_hbm[k].get("roofline_pct", 0)) - float(b_hbm[k].get("roofline_pct", 0)) for k in c_hbm if k in b_hbm and float(c_hbm[k].get("bytes", 0)) >= 1048576]
+        mean_c_gain = (sum(large_hbm_gains) / len(large_hbm_gains)) if large_hbm_gains else 0.0
+
+        axis_a_win = (gain >= 0.05 and worst_b <= 0.08 and worst_c <= 1.5)
+        axis_b_win = (mean_b_gain >= 0.05 and gain >= -0.05 and worst_b <= 0.08 and worst_c <= 1.5)
+        axis_c_win = (mean_c_gain >= 2.5 and gain >= -0.05 and worst_b <= 0.08 and worst_c <= 1.5)
+        if axis_a_win or axis_b_win or axis_c_win:
+            win_axes = [x for x, ok in (("A_warm", axis_a_win), ("B_cold_icache", axis_b_win), ("C_cold_l2_hbm", axis_c_win)) if ok]
             verdict = "PROMOTE_READY"
-            pareto_note = f"score {b_sc:.4f} -> {c_sc:.4f} ({gain:+.4f}), passB_delta={worst_b:+.3f}us, passC_drop={worst_c:+.2f}%"
+            pareto_note = f"WIN[{','.join(win_axes)}]: A={b_sc:.4f}->{c_sc:.4f} ({gain:+.4f}), B_mean_gain={mean_b_gain:+.3f}us (worst={worst_b:+.3f}us), C_large_gain={mean_c_gain:+.2f}% (worst_drop={worst_c:+.2f}%)"
         else:
             verdict = "REJECT_PARETO"
-            pareto_note = f"gain={gain:+.4f} (need >=+0.05), passB_delta={worst_b:+.3f}us (<=+0.08), passC_drop={worst_c:+.2f}% (<=1.5%)"
+            pareto_note = f"No 3-axis win: A={gain:+.4f} (need>=+0.05), B_mean_gain={mean_b_gain:+.3f}us (>=+0.05), C_large_gain={mean_c_gain:+.2f}% (>=+2.5%), worst_b={worst_b:+.3f}us, worst_c_drop={worst_c:+.2f}%"
 
 out = {
     "verdict": verdict,
