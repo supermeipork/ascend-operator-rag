@@ -11,20 +11,21 @@ description: >-
 
 Full 50-case shape/dtype/perm/tolerance geometry metadata lives in `references/cases50.md` (strictly geometry/tiling metadata — NEVER overfit input values!).
 
-## Physical Anatomy of the 50 Cases (ConfusionTransposeD #2323)
-- **Live CANN 9.2.1 Empty-Kernel Floor (`T_empty`)**: `0.987–1.010 µs` = `0.526 µs` STARS + `0.461 µs` BiSheng ABI (`1,936 B` constant `X29/X30` frame + `DCCI`).
-  - With `plat_offset = +2.58 µs`, cases already at `0.99–1.14 µs` (e.g. `42, 46, 10, 13, 14, 40, 47, 2, 3, 4, 12, 35, 22, 45`) have **0–150 ns** of real excess left. Do NOT waste single-case rounds on them unless Phase 0.5 `ascend_floor_peel` finds a global launch lever!
-- **Cluster 1 — `cluster_multicore_backfire` (`blk = 2..8` on `2–64 KB` tensors, ~6 cases = `+3.4 pts`)**:
+## Physical Anatomy of the 50 Cases (Pi v6.0 3-Axis True-Platform 100-Point Map)
+- **Live CANN 9.2.1 Empty-Kernel Floor (`T_empty`)**: `1.007 µs` = `0.515 µs` STARS + `0.492 µs` BiSheng ABI (`1,936 B` constant `X29/X30` frame + `DCCI`).
+- **THE HIDDEN `84 → 100` REAL-PLATFORM LEVER (`Axis B: cluster_cold_icache_wall`, `+15.37 pts` at stake!)**:
+  - Real official platform runs **5 iterations** (`platform_meta.json`: `iterations=5`), NOT 40 warmups!
+  - R14 suffers **`+0.63 ~ +1.46 µs` Cold-ICache miss (`cold_icm = 17%–29%`, mean `+0.82 µs`)** across `case 0,1,2,3,4,16` — which was baked into the fixed `+2.58 µs` local calibration offset!
+  - **Attack**: Shrink micro `.text < 1.5 KiB`, eliminate `97 KB × 11` fatbin / redundant template bloat, eliminate `schMode_4` (`13.2 KiB` / `743 spills`), and drive `mean_cold_delta_us` from `+0.82 µs → <0.15 µs`!
+- **Axis A — `cluster_multicore_backfire` (`blk = 2..8` on `2–64 KB` tensors, 6 cases = `+3.36 pts`)**:
   - `c30 (64KB, blk=8)`, `c20 (blk=3)`, `c18 (blk=4)`, `c29 (64KB, blk=8)`, `c16 (blk=2)`, `c26 (blk=4)`.
-  - **Root Cause**: Multi-core STARS fanout adds `+0.4–0.6 µs`.
   - **Attack**: Collapse to `blk = 1` single-core vectorized UB path (or sweep `blk = 1 vs 2` via `ascend_nb_sweep`) in ONE batch round!
-- **Cluster 2 — `cluster_scalar_micro_excess` (`blk = 1` with `raw_us >= T_empty + 0.25 µs`, ~20 cases = `+6.3 pts`)**:
-  - Top targets: `c49, c41, c0, c15, c11, c19, c43, c38, c28, c17, c6, c36, c21, c1...`
-  - **Root Cause**: Scalar UB element loops (`msprof scalar_ratio = 47%–73%`), dead trailing `MTE3_MTE2` sync, and unaligned `DataCopyPad` loops.
+- **Axis A — `cluster_scalar_micro_excess` (`blk = 1` with `raw_us >= T_empty + 0.25 µs`, ~19 cases = `+5.99 pts`)**:
+  - Top targets: `c49, c11, c38, c19, c43, c17, c41, c15, c0, c28, c6, c36, c39, c44, c1...`
   - **Attack**: Batch-vectorize `4–6` cases per round using `VNCHWCONV` (16×16 1-insn transpose), `Gather` (uint32 byte-offset table in UB), `GatherMask`, or aligned 32B `DataCopy` block-stride + remove trailing `MTE3_MTE2` sync!
-- **Cluster 3 — `cluster_hbm_large` & Bloated `schMode_4` (`c31/c32/c33`, 2–4 MiB = `+1.5 pts`)**:
-  - `c31 (4 MiB fp32)`, `c32 (2 MiB fp16)`, `c33 (2 MiB int8)`.
-  - **Root Cause**: `schMode_4` is `13.2 KiB` (`81%` 16K ICache) with `944 B` user stack & `743` register spills; `c32` has suboptimal tile/40-AIV utilization; `c33` byte transpose needs zero-spill `VNCHWCONV` + `+256B mod 512` UB bank layout.
+- **Axis C — `cluster_hbm_large` (`c31/c32/c33` Cold-L2 HBM ONLY `34%–52%` of `1,088 GB/s` = `+3.60 pts`)**:
+  - `c31 (4 MiB fp32: 52.4%)`, `c32 (2 MiB fp16: 42.2%)`, `c33 (2 MiB int8: 33.8%)` — NEVER treat `c31` as saturated based on warm L2!
+  - **Attack**: Split bloated `schMode_4` (`13.2 KiB / 743 spills`), optimize 40-AIV load balance, `+256B mod 512` UB bank layout, and HBM coalescing to push Cold-L2 HBM `>= 80%`!
 
 ## Pi v5.0 Closed-Loop Execution Protocol
 1. **Phase 0 (Baseline + `llvm-objdump -d` ISA X-Ray)**:
