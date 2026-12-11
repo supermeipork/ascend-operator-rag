@@ -355,7 +355,7 @@ def analyze_msprof(
     if imbalance >= 1.25:
         detected.append((min(0.95, 0.58 + (imbalance - 1.0) * 0.4), "load_imbalance"))
     if scalar >= 0.35:
-        detected.append((0.72 + scalar * 0.4, "scalar_overhead"))
+        detected.append((0.64 + scalar * 0.4, "scalar_overhead"))
     if bank_c >= 0.15 or _norm_ratio(m.get("bankgroup_conflict_ratio")) >= 0.05:
         detected.append((0.76 + max(bank_c, _norm_ratio(m.get("bankgroup_conflict_ratio"))) * 0.3, "bank_conflict"))
     # Pure memory-bound saturation (e.g. mte2>=80% & vec<20%): aiv_vec_wait_ratio is just Vector waiting on full MTE2, NOT a pipeline bubble!
