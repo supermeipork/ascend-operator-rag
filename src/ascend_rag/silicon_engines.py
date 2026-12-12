@@ -246,8 +246,10 @@ for f in $FILES; do
 done
 echo "===DISASM==="
 DUMP_BIN=""
-for b in llvm-objdump /usr/local/Ascend/cann-9.2.1/bin/llvm-objdump objdump; do
-  if command -v "$b" >/dev/null 2>&1 || [ -x "$b" ]; then DUMP_BIN="$b"; break; fi
+# IMPORTANT: CANN 9.1.0 llvm-objdump lacks elf64-hiipu disasm tables ("<not available>"),
+# whereas CANN 9.2.1 llvm-objdump disassembles CANN 9.1.0 elf64-hiipu .o binaries cleanly!
+for b in /usr/local/Ascend/cann-9.2.1/bin/llvm-objdump llvm-objdump objdump; do
+  if [ -x "$b" ] || command -v "$b" >/dev/null 2>&1; then DUMP_BIN="$b"; break; fi
 done
 if [ -z "$DUMP_BIN" ]; then
   echo "ERR_NO_DUMPER" >&2
