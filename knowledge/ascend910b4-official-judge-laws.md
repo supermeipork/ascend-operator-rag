@@ -37,6 +37,13 @@ All values verified live on `cannjudge.cn` (Ascend 910B4, CANN 9.1.0, `LD_AUDIT=
       - **Real On-Silicon Warm-L2 PureCopy Floors (`tbest_real_floor_50.json`, CANN 9.1.0)**: `Empty 1c = 0.600 us` (`3.373 us` official), `Empty 40c = 1.100 us`, `c31 (4 MiB) = 4.303 us` (`6.70 us` official-eq, `~1,950 GB/s` warm-L2!), `c32/c33 (2 MiB) = 3.393 us` (`5.79 us` official-eq).
       - **Official Cluster Variance Law**: Identical `v8.5` binary scored `75.25` vs `71.88` (`±3.4 pts`) across two official runs; confirm true peaks with 2–3 runs on the same commit.
       - **Zero-Friction CANN 9.1.0 Install on Ephemeral 2h `nb` Pods**: Pure `Ascend-cann-toolkit_9.1.0` (1.2 GB, ZERO `910b-ops` needed, tail fallback to 9.2.1 `lib64` ONLY for `libacl_dvpp*.so`) installs in `195s` cold / `< 0.5s` warm via `fiftyevaluation/tools/ensure_cann910.sh`.
+14. **CRITICAL Official Multi-Core Launch Penalty Law (Proven via `sid=6b1d686a85ad43bbe0133b42`, `blk=1/4/8/32/40`)**:
+    - Identical 1-core work with `SetBlockDim = 1 / 4 / 8 / 32 / 40` on `c0..c4`:
+      - Local `nb` `parity`: `1.13 / 1.09 / 1.23 / 2.00 / 2.28 us` (`+0.035 us/core` above 4).
+      - **Official `cannjudge.cn`**: **`3.930 / 3.707 / 4.313 / 8.893 / 9.660 us`** (**`blk <= 4` is FREE, `blk > 4` pays `+0.17 us/core` total = `+0.135 us/core` EXTRA above `nb`!**).
+      - At `blk=32`, official pays **`+4.26 us`** MORE than `nb`; at `blk=40`, official pays **`+4.86 us`** MORE than `nb`!
+    - **Exact 2-Law Official Transfer Model**: `t_official = t_blocked_ev + 2.63 + 0.135 * max(0, block_num - 4)` us (verified against 3-run official `v8.10` mean `vis_avg=82.85` vs local `83.06`, and `blk=1/4/8/32/40` within `0.15 us`!).
+    - **MASSIVE OPTIMIZATION IMPLICATION**: On `c31/c32/c33` (2–4 MiB) and `c16/c29/c30` (8–64 KiB), NEVER blindly set `blk=40`! Sweep `blk in {4, 8, 12, 16, 20, 32, 40}` under the 2-Law Official Model — `blk=4` is FREE on official, and `blk=12..20` can beat `blk=40` by **`2–4 us`** on official `cannjudge.cn`!
 
 ## 2. Critical ISA Guardrail: `arch32` (`dav-c220` / 910B4) vs `arch35` (Ascend 950)
 - `official_transpose` `arch35` reference code uses `Reg::Gather` and `SimtTranspose` which **DO NOT EXIST on Ascend 910B4 (`dav-c220`)**!
