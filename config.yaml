@@ -70,17 +70,17 @@ hardware_profiles:
     l0a_bytes: 65536
     l0b_bytes: 65536
     l0c_bytes: 131072
-    l2_bytes: 100663296            # 96 MiB L2 cache (verified Ascend910B4.ini)
+    l2_bytes: 176160768            # 168 MiB L2 cache (verified Ascend910B4-1.ini on live judge!)
     hbm_bytes: 34359738368         # 32 GiB HBM
     hbm_peak_gbs: 1200.0           # 910B4 real msprof op Add achieved 1,088 GB/s @ 0.62% L2 hit!
     hbm_effective_gbs: 1088.0      # Real msprof op 40-AIV 2R+1W Add cold-L2 HBM ceiling
     aicore_hbm_effective_gbs: 1088.0 # Calibrated from live CANN 9.2.1 msprof op (43.1us AICore / 46.1us Task on 48MB RW)
-    l2_effective_gbs: 1400.0       # L2-warm working set ceiling (< 96 MiB)
+    l2_effective_gbs: 1400.0       # L2-warm working set ceiling (< 168 MiB)
     fp16_cube_tflops: 235.08       # Empirically measured 4096^3 FP16 GEMM on real 910B4
     bf16_cube_tflops: 234.61       # Empirically measured 4096^3 BF16 GEMM on real 910B4
     fp16_vector_tflops: 15.36      # 40 AIV * 128 fp16/cycle * 1.5 GHz * 2 FMA
     fp32_vector_tflops: 7.68       # 40 AIV * 64 fp32/cycle * 1.5 GHz * 2 FMA
-    min_launch_us: 1.007           # Live-verified CANN 9.2.1 Ascend910B4 empty-kernel floor (0.515us STARS + 0.492us BiSheng ABI)
+    min_launch_us: 0.583           # Live-verified Ascend910B4 empty-kernel silicon floor (0.583us msprof; official observer.so floor 3.373us)
     min_copy_us: 0.88              # Empirically measured queued pure-device copy floor
     host_dispatch_us: 74.06        # Unqueued host-sync dispatch overhead
     align_bytes: 32

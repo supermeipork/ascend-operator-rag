@@ -77,7 +77,7 @@ BOTTLENECK_PLAYBOOKS: dict[str, dict[str, Any]] = {
     "cube_compute": {
         "diagnosis": "Cube 矩阵计算受限（910B4 实测 FP16/BF16 上限 ~235 TFLOPS），需优化 L1/L0 复用与 Fixpipe 融合。",
         "actions": [
-            "增大 M/N/K 分块提升 L1(512KB)/L0A(64KB)/L0B(64KB) 复用，采用 Swizzle 遍历提高 96MB L2 命中率。",
+            "增大 M/N/K 分块提升 L1(512KB)/L0A(64KB)/L0B(64KB) 复用，采用 Swizzle 遍历提高 168MiB L2 命中率。",
             "利用 910B4 Fixpipe 硬件融合 Cast/ReLU/NZ2ND/量化直接写回 GM，避免 CV 间额外 GM 中转。",
         ],
         "rag_queries": ["Cube Matmul L1 L0 Fixpipe 调优 AscendC", "CATLASS Swizzle CV 融合"],
@@ -287,10 +287,10 @@ def analyze_msprof(
         actual_us = float(m["actual_us"])
 
     total_bytes = (read_bytes or 0) + (write_bytes or 0)
-    l2_bytes = int(hw.get("l2_bytes", 100663296))
+    l2_bytes = int(hw.get("l2_bytes", 176160768))
     min_launch_us = float(hw.get("min_launch_us", 1.007))
 
-    # Peak bandwidth depends on cold_l2 vs warm_l2 (and whether working set fits inside 96MB L2)
+    # Peak bandwidth depends on cold_l2 vs warm_l2 (and whether working set fits inside 168MiB L2)
     hbm_eff_gbs = float(hw.get("aicore_hbm_effective_gbs") or hw.get("hbm_effective_gbs", 527.93))
     l2_eff_gbs = float(hw.get("l2_effective_gbs", 670.20))
     use_warm_l2 = (cache_mode == "warm_l2") and total_bytes > 0 and total_bytes <= l2_bytes
@@ -385,7 +385,7 @@ def analyze_msprof(
     if "bf16" in dtype.lower() and compute_unit == "vector":
         silicon_alerts.append("Ascend910B4.ini 实证 Vector 指令(vadd/vmul/vexp/vcadd)不原生支持 BF16，必须在 UB 内 Cast->FP32 计算再 Cast 回 BF16。")
     if total_bytes > 0 and total_bytes < l2_bytes and cache_mode == "cold_l2":
-        silicon_alerts.append(f"总读写 {round(total_bytes/1048576, 2)}MB < 910B4 96MB L2，本地 benchmark 若不清 L2 会测出高达 ~{l2_eff_gbs} GB/s 的虚假热 Cache 高速。")
+        silicon_alerts.append(f"总读写 {round(total_bytes/1048576, 2)}MB < 910B4 168MiB L2，warmup=40 态下全驻留 L2（~{l2_eff_gbs} GB/s）；测冷 HBM 带宽请清 L2。")
     if primary == "bank_conflict" or _norm_ratio(m.get("bankgroup_conflict_ratio")) >= 0.03:
         if _norm_ratio(m.get("bankgroup_conflict_ratio")) >= 0.03:
             silicon_alerts.append(f"ResourceConflictRatio.csv 检出 aiv_vec_bankgroup_cflt_ratio={m.get('bankgroup_conflict_ratio')} (>3%)：请调整 Vector API 的 blockStride / repeatStride。")
@@ -397,7 +397,7 @@ def analyze_msprof(
     if _norm_ratio(m.get("fixpipe_ratio")) >= 0.15:
         silicon_alerts.append(f"PipeUtilization.csv 检出 aic_fixpipe_ratio={m.get('fixpipe_ratio')} (>15%)：大概率存在 FixPipe 输出地址未对齐。")
     if m.get("l2_total_hit_rate_pct") is not None and float(m["l2_total_hit_rate_pct"]) < 50.0:
-        silicon_alerts.append(f"L2Cache.csv 检出总命中率仅 {m['l2_total_hit_rate_pct']}% (<50%)：建议采用 Swizzle / 局部性分块顺序遍历提高 96MB L2 复用。")
+        silicon_alerts.append(f"L2Cache.csv 检出总命中率仅 {m['l2_total_hit_rate_pct']}% (<50%)：建议采用 Swizzle / 局部性分块顺序遍历提高 168MiB L2 复用。")
 
     result = {
         "report_id": f"PROF-{uuid.uuid4().hex[:8]}",

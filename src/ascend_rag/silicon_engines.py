@@ -82,8 +82,12 @@ def parse_disassembly_metrics(disasm_text: str) -> dict[str, Any]:
                 "pipe_barrier_all_ops": 0,
                 "pipe_barrier_other_ops": 0,
                 "mte_ops": 0,
+                "mte2_ops": 0,
+                "mte3_ops": 0,
                 "vector_ops": 0,
                 "scalar_ops": 0,
+                "prologue_scalar_before_mte2": 0,
+                "_first_mte_seen": False,
             }
             continue
 
@@ -123,12 +127,23 @@ def parse_disassembly_metrics(disasm_text: str) -> dict[str, Any]:
             else:
                 rec["pipe_barrier_other_ops"] += 1
 
-        if any(k in op_u for k in ("MOV_OUT_TO_UB", "MOV_UB_TO_OUT", "COPY_GM_TO_UB", "COPY_UB_TO_GM", "COPY_GM_TO_CB", "DMA", "MTE", "LOAD_GM", "STORE_GM")):
+        if any(k in op_u for k in ("MOV_OUT_TO_UB", "COPY_GM_TO_UB", "COPY_GM_TO_CB", "LOAD_GM", "MTE2")):
             rec["mte_ops"] += 1
+            rec["mte2_ops"] += 1
+            rec["_first_mte_seen"] = True
+        elif any(k in op_u for k in ("MOV_UB_TO_OUT", "COPY_UB_TO_GM", "STORE_GM", "MTE3")):
+            rec["mte_ops"] += 1
+            rec["mte3_ops"] += 1
+            rec["_first_mte_seen"] = True
+        elif any(k in op_u for k in ("DMA", "MTE")):
+            rec["mte_ops"] += 1
+            rec["_first_mte_seen"] = True
         elif op_u.startswith(("VNCHW", "V", "TRANS", "GATHER", "REDUCE", "CAST")) and not op_u.startswith(("WAIT",)):
             rec["vector_ops"] += 1
         else:
             rec["scalar_ops"] += 1
+            if not rec["_first_mte_seen"]:
+                rec["prologue_scalar_before_mte2"] += 1
 
         spm = SP_SUB_RE.search(full_u)
         if spm:
@@ -148,8 +163,14 @@ def parse_disassembly_metrics(disasm_text: str) -> dict[str, Any]:
         return (1, -item["text_bytes"], item["symbol"])
 
     ordered = sorted(funcs.values(), key=_sym_sort_key)
+    for f in ordered:
+        f.pop("_first_mte_seen", None)
     total_text = sum(f["text_bytes"] for f in ordered)
     alerts: list[str] = []
+    if len(ordered) > 12:
+        alerts.append(
+            f"Fatbin TPL bloat: {len(ordered)} kernel symbols (>12). Official 9.1.0 Probes proved 22-TPL slows compile+judge to 5m37s and regresses visible latency (+0.26us); keep compact <= 10-12 TPL slots."
+        )
     for f in ordered[:16]:
         # Live-verified on CANN 9.2.1 Probe 1 (empty `return;` kernel): BiSheng always emits a 1936B X29/X30 ABI base frame.
         # Real user stack frame is strictly the excess above 1936B (or any non-zero SP frame when ABI base is absent).
@@ -190,7 +211,7 @@ def _run_disasm_command(target_path: str, remote_host: str | None) -> tuple[str,
     remote_script = f"""
 set -e
 export PATH="/opt/venv/bin:/usr/local/bin:$PATH"
-for envf in /usr/local/Ascend/cann-9.2.1/set_env.sh /usr/local/Ascend/ascend-toolkit/set_env.sh; do
+for envf in /opt/atomgit/ascend/env_910.sh /usr/local/Ascend/cann-9.2.1/set_env.sh /usr/local/Ascend/ascend-toolkit/set_env.sh; do
   if [ -f "$envf" ]; then source "$envf" >/dev/null 2>&1 || true; break; fi
 done
 TARGET={qpath}
