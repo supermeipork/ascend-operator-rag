@@ -1,0 +1,19 @@
+{
+  "local_files": 1073,
+  "official_src_files": 2390,
+  "chunks_indexed": 26030,
+  "vectors_indexed": 6006,
+  "vector_model": "local-hash-384",
+  "code_symbols": 13925,
+  "code_edges": 100579,
+  "curated_cases": 19,
+  "error_signatures": 166,
+  "historical_experiments": 41,
+  "historical_experiment_shapes": 1780,
+  "hardware_docs": 53,
+  "cann_header_truth_entries": 11310,
+  "causal_rules_seeded": 12,
+  "causal_rules_distilled": 179,
+  "repos_indexed": [],
+  "elapsed_sec": 33.95
+}

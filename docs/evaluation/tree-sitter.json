@@ -1,0 +1,53 @@
+{
+  "total_queries": 70,
+  "recall_at_5": 1.0,
+  "recall_at_10": 1.0,
+  "mrr": 0.9667,
+  "median_latency_ms": 23.36,
+  "p90_latency_ms": 88.55,
+  "by_category": {
+    "api_truth": {
+      "n": 10,
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.95
+    },
+    "code_graph": {
+      "n": 10,
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0
+    },
+    "hardware_compat": {
+      "n": 10,
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0
+    },
+    "exp_and_errors": {
+      "n": 10,
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.8667
+    },
+    "brief_motif": {
+      "n": 10,
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0
+    },
+    "semantic_official": {
+      "n": 10,
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.95
+    },
+    "static_audit": {
+      "n": 10,
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0
+    }
+  },
+  "failures": []
+}

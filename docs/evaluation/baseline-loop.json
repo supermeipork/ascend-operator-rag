@@ -1,0 +1,15 @@
+{
+  "source": "<inline_snippet>",
+  "soc": "Ascend910B4",
+  "dtype": "fp16",
+  "ast_engine": "regex-fallback",
+  "ub_budget": {
+    "limit_bytes": 196608,
+    "estimated_bytes": 0,
+    "utilization_pct": 0.0,
+    "allocations": []
+  },
+  "findings_count": 0,
+  "critical_or_high": 0,
+  "findings": []
+}

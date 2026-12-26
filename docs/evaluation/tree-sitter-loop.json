@@ -1,0 +1,30 @@
+{
+  "source": "<inline_snippet>",
+  "soc": "Ascend910B4",
+  "dtype": "fp16",
+  "ast_engine": "tree-sitter-cpp",
+  "ub_budget": {
+    "limit_bytes": 196608,
+    "estimated_bytes": 0,
+    "utilization_pct": 0.0,
+    "allocations": []
+  },
+  "findings_count": 2,
+  "critical_or_high": 1,
+  "findings": [
+    {
+      "severity": "HIGH",
+      "category": "pipeline_bubble",
+      "line": 1,
+      "message": "PipeBarrier<PIPE_ALL>() inside loop drains ALL pipelines (MTE2/MTE3/Vector/Scalar) every iteration!",
+      "fix": "Replace with targeted PipeBarrier<PIPE_V>() or fine-grained SetFlag/WaitFlag<HardEvent::MTE2_V> pairs."
+    },
+    {
+      "severity": "MEDIUM",
+      "category": "scalar_overhead",
+      "line": 1,
+      "message": "Runtime division/modulo `i / stride` inside loop increases scalar_ratio.",
+      "fix": "Template-specialize divisor as constexpr for known 50 eval shapes, or hoist/convert to incremental offset."
+    }
+  ]
+}

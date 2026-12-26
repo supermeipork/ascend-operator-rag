@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 252" width="1080" height="252" role="img" aria-labelledby="title desc">
+  <title id="title">Two static checks inside a for loop</title>
+  <desc id="desc">The C++ parser identifies the call to PipeBarrier and division by stride within a loop. The audit reports pipeline_bubble and scalar_overhead.</desc>
+  <rect width="1080" height="252" rx="18" fill="#0b243d"/>
+  <g font-family="ui-monospace,Consolas,'Liberation Mono',monospace" font-size="28">
+    <text x="40" y="57" fill="#e8f4fa"><tspan fill="#70e5cb">for</tspan> (int i = 0; i &lt; n; i++) {</text>
+    <path d="M52 79v103" fill="none" stroke="#467083" stroke-width="2"/>
+    <text x="88" y="111" fill="#e8f4fa"><tspan fill="#ffd089">PipeBarrier&lt;PIPE_ALL&gt;()</tspan>;</text>
+    <text x="88" y="165" fill="#e8f4fa">int x = <tspan fill="#ffd089">i / stride</tspan>;</text>
+    <text x="40" y="219" fill="#e8f4fa">}</text>
+    <g fill="#9ff4da">
+      <text x="721" y="111">pipeline_bubble</text>
+      <text x="721" y="165">scalar_overhead</text>
+    </g>
+    <g stroke="#85b4bc" stroke-width="2" fill="none">
+      <path d="M521 102H686l-9-8m9 8-9 8M437 156H686l-9-8m9 8-9 8"/>
+    </g>
+    <g fill="#ffbd65"><circle cx="521" cy="102" r="5"/><circle cx="437" cy="156" r="5"/></g>
+  </g>
+</svg>
