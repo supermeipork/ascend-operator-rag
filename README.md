@@ -1,13 +1,17 @@
 # Ascend Operator RAG
 
-给写昇腾算子的智能体一个查证入口。它可以定位 CANN 接口声明、追踪调用代码、检索调优笔记，再结合性能采样和历史实验整理下一轮优化建议。
+**Where is this API actually defined?** Give an agent a CANN symbol and it can look up the header, find Ascend kernels that call it and read the tuning notes.
 
-[![Tree-sitter 在循环体内识别两类潜在开销。全流水线屏障对应 pipeline_bubble，运行时除法对应 scalar_overhead。](docs/evaluation/loop.svg)](docs/evaluation/README.md)
+<p align="center">
+  <a href="src/ascend_rag/service.py#L136-L167" title="See how the header lookup resolves a symbol"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://cdn.jsdelivr.net/gh/supermeipork/ascend-operator-rag@e671d43bc31a11a1225127d50e59558cdc2b7f0e/docs/evaluation/still/lookup.svg"><img width="100%" src="https://cdn.jsdelivr.net/gh/supermeipork/ascend-operator-rag@e671d43bc31a11a1225127d50e59558cdc2b7f0e/docs/evaluation/lookup.svg" alt="A lookup for DataCopyExtParams in CANN 9.2.1 returns kernel_struct_data_copy.h, line 187. 点击查看接口声明查询的实现。"></picture></a>
+</p>
 
-从两个实际问题开始看。
+以 `DataCopyExtParams` 为例，仓库里的 CANN 9.2.1 声明把它定位到 `kernel_struct_data_copy.h` 第 **187** 行。点击上图查看查询实现，或[在本机查一遍](#在普通电脑上试跑)。
+
+这个工具还可以把代码、调优笔记、性能采样和历史实验交给智能体，帮助它判断下一步该验证什么。
 
 - **检索质量**　把「起始偏移」四个字从句尾挪到句首，向量分没变，目标段落却从第 2 升到第 1。[看八次检索和排序分项](docs/evaluation/retrieval.md)
-- **静态分析**　同一份索引、同一批 70 个用例，为什么有两项只在装了 C++ 解析器后才命中？[复现实验](docs/evaluation/README.md) · [循环检查源码](src/ascend_rag/ast_auditor.py#L298-L334)
+- **静态分析**　同一份索引、同一批 70 个用例，为什么有两项只在装了 C++ 解析器后才命中？[复现实验](docs/evaluation/README.md) · [循环图解](docs/evaluation/loop.svg) · [循环检查源码](src/ascend_rag/ast_auditor.py#L298-L334)
 
 ## 一个问题，三种证据
 
@@ -19,11 +23,13 @@
 | 哪段代码使用了这组 API | `search_ascend_code` | 符号、调用关系、源码位置 |
 | 这个改动值得实测吗 | `build_optimization_brief` | 采样指标、匹配规则、历史实验和待验证假设 |
 
-例如，在仓库附带的 CANN 9.2.1 声明中，`DataCopyExtParams` 定位到 `kernel_struct_data_copy.h` 第 **187** 行。构造函数按架构宏区分步长参数类型，所以只搜到结构体名还不够。
+打开结构体声明后，还要核对目标架构。这里的构造函数会按架构宏选择不同的步长参数类型。
 
 ## 在普通电脑上试跑
 
-从新克隆的仓库根目录开始。下面使用 Python 3.12、SQLite FTS5 和本地语料。安装依赖后可离线运行，无需昇腾卡、模型权重或 API 密钥。
+Try the lookup from the repository root with Python 3.12 and SQLite FTS5. The commands below index the bundled corpus and run offline after setup.
+
+下面使用本地语料。安装依赖后可离线运行，无需昇腾卡、模型权重或 API 密钥。
 
 ```bash
 python3 -m venv .venv
