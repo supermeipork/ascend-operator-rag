@@ -75,3 +75,5 @@ python "$cli" search '片上缓存同时读两条数据流变慢怎么加偏移�
 [第一条结果](../../vendor/ascend-operator-rag-codex/corpus/C-enhanced/06-padv3grad.md?plain=1#L58)提到 bank conflict，已满足关键词条件。细读后会发现，作者是在解释为什么某个特定算子的主要问题是串行搬运。
 
 [第三条结果](../../vendor/ascend-operator-rag-codex/corpus/A-local/fundamentals/bank-conflict-and-span-professional-guide.md?plain=1#L155-L168)才直接演示了如何改变两条流的起始偏移，并说明额外缓冲空间的代价。这个例子里，**命中术语和找到可操作的段落是两个判断**。若要评估回答质量，还要标注能支持答案的段落，并检查答案是否引用了正确的前提。
+
+继续看[八次检索的排名变化](retrieval.md)。把同样四个字放到原问的句首或句尾，目标段落的向量分都为 0.335，排名却相差一位。

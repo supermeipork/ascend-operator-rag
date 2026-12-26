@@ -1,0 +1,665 @@
+{
+  "benchmark_case": 53,
+  "target": {
+    "handle": "A-local/fundamentals/bank-conflict-and-span-professional-guide.md",
+    "line": 155
+  },
+  "backends": {
+    "embed": "local-hash-384",
+    "rerank": "none"
+  },
+  "target_env": {
+    "soc": "Ascend910B4",
+    "cann_version": "9.2.1"
+  },
+  "include_zmd": false,
+  "runs": [
+    {
+      "query": "片上缓存同时读两条数据流变慢怎么加偏移错开",
+      "target_rank": 3,
+      "fts_terms": [
+        "片",
+        "上",
+        "缓",
+        "存",
+        "同",
+        "时",
+        "读",
+        "两",
+        "条",
+        "数",
+        "据",
+        "流",
+        "变",
+        "慢",
+        "怎",
+        "么",
+        "加",
+        "偏"
+      ],
+      "top5": [
+        {
+          "heading": "第六题 PadV3Grad（CANN 9.1.0 / Ascend 910B） > 4. 性能瓶颈分析",
+          "line": 58,
+          "score": 0.6889,
+          "signals": {
+            "bm25": 0.935,
+            "vector": 0.0,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "PadV3Grad bank conflict 定向分析与补丁（CANN 9.1.0 / 910B） > 结论先行",
+          "line": 4,
+          "score": 0.6647,
+          "signals": {
+            "bm25": 0.863,
+            "vector": 0.205,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "上篇 · 专业消冲突技巧集 > 技巧 4 · 相位错开（改起始偏移）",
+          "line": 155,
+          "score": 0.6619,
+          "signals": {
+            "bm25": 0.821,
+            "vector": 0.246,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "CANN Bench（二）：读懂 HAP、Profiler，以及算子调优时该看什么 > 8. 搬运量怎么算，尾块怎么处理？",
+          "line": 169,
+          "score": 0.6583,
+          "signals": {
+            "bm25": 1.0,
+            "vector": 0.0,
+            "compat": 0.808,
+            "evidence": 0.5
+          }
+        },
+        {
+          "heading": "第 1 课 · 认识硬件：数据住在哪、活儿谁来干 > 1.1 生活类比：厨房",
+          "line": 124,
+          "score": 0.6582,
+          "signals": {
+            "bm25": 0.886,
+            "vector": 0.0,
+            "compat": 0.808,
+            "evidence": 0.82
+          }
+        }
+      ]
+    },
+    {
+      "query": "片上缓存同时读两条数据流变慢怎么加偏移错开 起始偏移",
+      "target_rank": 2,
+      "fts_terms": [
+        "片",
+        "上",
+        "缓",
+        "存",
+        "同",
+        "时",
+        "读",
+        "两",
+        "条",
+        "数",
+        "据",
+        "流",
+        "变",
+        "慢",
+        "怎",
+        "么",
+        "加",
+        "偏"
+      ],
+      "top5": [
+        {
+          "heading": "第六题 PadV3Grad（CANN 9.1.0 / Ascend 910B） > 4. 性能瓶颈分析",
+          "line": 58,
+          "score": 0.6889,
+          "signals": {
+            "bm25": 0.935,
+            "vector": 0.0,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "上篇 · 专业消冲突技巧集 > 技巧 4 · 相位错开（改起始偏移）",
+          "line": 155,
+          "score": 0.6804,
+          "signals": {
+            "bm25": 0.821,
+            "vector": 0.335,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "PadV3Grad bank conflict 定向分析与补丁（CANN 9.1.0 / 910B） > 结论先行",
+          "line": 4,
+          "score": 0.6656,
+          "signals": {
+            "bm25": 0.863,
+            "vector": 0.209,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "CANN Bench（二）：读懂 HAP、Profiler，以及算子调优时该看什么 > 8. 搬运量怎么算，尾块怎么处理？",
+          "line": 169,
+          "score": 0.6583,
+          "signals": {
+            "bm25": 1.0,
+            "vector": 0.0,
+            "compat": 0.808,
+            "evidence": 0.5
+          }
+        },
+        {
+          "heading": "第 1 课 · 认识硬件：数据住在哪、活儿谁来干 > 1.1 生活类比：厨房",
+          "line": 124,
+          "score": 0.6582,
+          "signals": {
+            "bm25": 0.886,
+            "vector": 0.0,
+            "compat": 0.808,
+            "evidence": 0.82
+          }
+        }
+      ]
+    },
+    {
+      "query": "片上缓存同时读两条数据流变慢怎么加偏移错开 相位错开",
+      "target_rank": 2,
+      "fts_terms": [
+        "片",
+        "上",
+        "缓",
+        "存",
+        "同",
+        "时",
+        "读",
+        "两",
+        "条",
+        "数",
+        "据",
+        "流",
+        "变",
+        "慢",
+        "怎",
+        "么",
+        "加",
+        "偏"
+      ],
+      "top5": [
+        {
+          "heading": "第六题 PadV3Grad（CANN 9.1.0 / Ascend 910B） > 4. 性能瓶颈分析",
+          "line": 58,
+          "score": 0.6889,
+          "signals": {
+            "bm25": 0.935,
+            "vector": 0.0,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "上篇 · 专业消冲突技巧集 > 技巧 4 · 相位错开（改起始偏移）",
+          "line": 155,
+          "score": 0.6792,
+          "signals": {
+            "bm25": 0.821,
+            "vector": 0.329,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "第八题 QuantUpdateScatter（CANN 9.1.0 / Ascend 910B） > 4. 性能瓶颈分析",
+          "line": 119,
+          "score": 0.6716,
+          "signals": {
+            "bm25": 0.823,
+            "vector": 0.171,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "PadV3Grad bank conflict 定向分析与补丁（CANN 9.1.0 / 910B） > 结论先行",
+          "line": 4,
+          "score": 0.6685,
+          "signals": {
+            "bm25": 0.863,
+            "vector": 0.224,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "CANN Bench（二）：读懂 HAP、Profiler，以及算子调优时该看什么 > 8. 搬运量怎么算，尾块怎么处理？",
+          "line": 169,
+          "score": 0.6583,
+          "signals": {
+            "bm25": 1.0,
+            "vector": 0.0,
+            "compat": 0.808,
+            "evidence": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "query": "片上缓存同时读两条数据流变慢怎么加偏移错开 额外空间",
+      "target_rank": 3,
+      "fts_terms": [
+        "片",
+        "上",
+        "缓",
+        "存",
+        "同",
+        "时",
+        "读",
+        "两",
+        "条",
+        "数",
+        "据",
+        "流",
+        "变",
+        "慢",
+        "怎",
+        "么",
+        "加",
+        "偏"
+      ],
+      "top5": [
+        {
+          "heading": "第六题 PadV3Grad（CANN 9.1.0 / Ascend 910B） > 4. 性能瓶颈分析",
+          "line": 58,
+          "score": 0.7268,
+          "signals": {
+            "bm25": 0.935,
+            "vector": 0.181,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "PadV3Grad bank conflict 定向分析与补丁（CANN 9.1.0 / 910B） > 结论先行",
+          "line": 4,
+          "score": 0.6685,
+          "signals": {
+            "bm25": 0.863,
+            "vector": 0.224,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "上篇 · 专业消冲突技巧集 > 技巧 4 · 相位错开（改起始偏移）",
+          "line": 155,
+          "score": 0.6639,
+          "signals": {
+            "bm25": 0.821,
+            "vector": 0.256,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "CANN Bench（二）：读懂 HAP、Profiler，以及算子调优时该看什么 > 8. 搬运量怎么算，尾块怎么处理？",
+          "line": 169,
+          "score": 0.6583,
+          "signals": {
+            "bm25": 1.0,
+            "vector": 0.0,
+            "compat": 0.808,
+            "evidence": 0.5
+          }
+        },
+        {
+          "heading": "第 1 课 · 认识硬件：数据住在哪、活儿谁来干 > 1.1 生活类比：厨房",
+          "line": 124,
+          "score": 0.6582,
+          "signals": {
+            "bm25": 0.886,
+            "vector": 0.0,
+            "compat": 0.808,
+            "evidence": 0.82
+          }
+        }
+      ]
+    },
+    {
+      "query": "两条数据流同时读片上缓存，怎么错开起始地址，额外需要多少空间",
+      "target_rank": 5,
+      "fts_terms": [
+        "两",
+        "条",
+        "数",
+        "据",
+        "流",
+        "同",
+        "时",
+        "读",
+        "片",
+        "上",
+        "缓",
+        "存",
+        "两条",
+        "条数",
+        "数据",
+        "据流",
+        "流同",
+        "同时"
+      ],
+      "top5": [
+        {
+          "heading": "第八题 QuantUpdateScatter（CANN 9.1.0 / Ascend 910B） > 4. 性能瓶颈分析",
+          "line": 119,
+          "score": 0.7036,
+          "signals": {
+            "bm25": 0.966,
+            "vector": 0.0,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "PadV3Grad bank conflict 定向分析与补丁（CANN 9.1.0 / 910B） > 结论先行",
+          "line": 4,
+          "score": 0.6854,
+          "signals": {
+            "bm25": 1.0,
+            "vector": 0.0,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "第六题 PadV3Grad（CANN 9.1.0 / Ascend 910B） > 4. 性能瓶颈分析",
+          "line": 58,
+          "score": 0.6826,
+          "signals": {
+            "bm25": 0.922,
+            "vector": 0.0,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "Flash Attention Lite：Ascend 950 上的 Cube/Vector 协作与流水优化 > 硬件映射 > 存储与精度",
+          "line": 179,
+          "score": 0.6807,
+          "signals": {
+            "bm25": 0.965,
+            "vector": 0.231,
+            "compat": 0.49,
+            "evidence": 0.68
+          }
+        },
+        {
+          "heading": "上篇 · 专业消冲突技巧集 > 技巧 4 · 相位错开（改起始偏移）",
+          "line": 155,
+          "score": 0.6565,
+          "signals": {
+            "bm25": 0.833,
+            "vector": 0.193,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        }
+      ]
+    },
+    {
+      "query": "多流起始偏移 bank conflict",
+      "target_rank": 3,
+      "fts_terms": [
+        "bank",
+        "conflict",
+        "多",
+        "流",
+        "起",
+        "始",
+        "偏",
+        "移",
+        "多流",
+        "流起",
+        "起始",
+        "始偏",
+        "偏移",
+        "多流起",
+        "流起始",
+        "起始偏",
+        "始偏移"
+      ],
+      "top5": [
+        {
+          "heading": "算子优化方法手册 > 1. Bank 冲突（Bank Conflict） > 1.4 修复手段的成本顺序（先便宜后贵） > 1.4.5 相位错开（改起始偏移）",
+          "line": 84,
+          "score": 0.798,
+          "signals": {
+            "bm25": 0.949,
+            "vector": 0.487,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "第 4 章 · 第二节：Bank Conflict 消除（硬件微架构适配） > 4.9 精讲进阶二：专业消冲突技巧集 > 技巧 4：相位错开（改起始偏移）",
+          "line": 699,
+          "score": 0.7698,
+          "signals": {
+            "bm25": 1.0,
+            "vector": 0.358,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "上篇 · 专业消冲突技巧集 > 技巧 4 · 相位错开（改起始偏移）",
+          "line": 155,
+          "score": 0.7218,
+          "signals": {
+            "bm25": 0.896,
+            "vector": 0.364,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "Ascend 910B4 硬件架构与极限算子优化基线 > 1. 核心硬件参数（Ascend 910B4）",
+          "line": 23,
+          "score": 0.5944,
+          "signals": {
+            "bm25": 0.556,
+            "vector": 0.0,
+            "compat": 0.88,
+            "evidence": 0.68
+          }
+        },
+        {
+          "heading": "第 9 部 · Way.md 逐节精讲（D8）：专家技巧集，一节一节拆 > 9.2 问题 2 · Tensor Layout 隐式转换：把排布的决定权拿回来 > 9.2.3 延伸：视图（View）为什么零成本",
+          "line": 1107,
+          "score": 0.5109,
+          "signals": {
+            "bm25": 0.611,
+            "vector": 0.0,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        }
+      ]
+    },
+    {
+      "query": "两条数据流怎么错开起始偏移，需要增加多少缓冲空间",
+      "target_rank": 1,
+      "fts_terms": [
+        "两",
+        "条",
+        "数",
+        "据",
+        "流",
+        "怎",
+        "么",
+        "错",
+        "开",
+        "起",
+        "始",
+        "偏",
+        "移",
+        "两条",
+        "条数",
+        "数据",
+        "据流",
+        "流怎"
+      ],
+      "top5": [
+        {
+          "heading": "上篇 · 专业消冲突技巧集 > 技巧 4 · 相位错开（改起始偏移）",
+          "line": 155,
+          "score": 0.7621,
+          "signals": {
+            "bm25": 1.0,
+            "vector": 0.321,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "算子优化方法手册 > 1. Bank 冲突（Bank Conflict） > 1.4 修复手段的成本顺序（先便宜后贵） > 1.4.5 相位错开（改起始偏移）",
+          "line": 84,
+          "score": 0.7217,
+          "signals": {
+            "bm25": 0.891,
+            "vector": 0.255,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "题目 1：ConcatD（提交 1236787，round5 tiny_dispatch） > 3. 实现结构 > 3.2 内核数据流",
+          "line": 46,
+          "score": 0.6834,
+          "signals": {
+            "bm25": 0.843,
+            "vector": 0.18,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "算子优化方法手册 > 1. Bank 冲突（Bank Conflict） > 1.6 实证：跨流缓冲同余与 +256B 偏移（PadV3Grad 案例）",
+          "line": 96,
+          "score": 0.6816,
+          "signals": {
+            "bm25": 0.848,
+            "vector": 0.162,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "第 4 章 · 第二节：Bank Conflict 消除（硬件微架构适配） > 4.9 精讲进阶二：专业消冲突技巧集 > 技巧 4：相位错开（改起始偏移）",
+          "line": 699,
+          "score": 0.6562,
+          "signals": {
+            "bm25": 0.819,
+            "vector": 0.224,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        }
+      ]
+    },
+    {
+      "query": "起始偏移 片上缓存同时读两条数据流变慢怎么加偏移错开",
+      "target_rank": 1,
+      "fts_terms": [
+        "起",
+        "始",
+        "偏",
+        "移",
+        "起始",
+        "始偏",
+        "偏移",
+        "起始偏",
+        "始偏移",
+        "片",
+        "上",
+        "缓",
+        "存",
+        "同",
+        "时",
+        "读",
+        "两",
+        "条"
+      ],
+      "top5": [
+        {
+          "heading": "上篇 · 专业消冲突技巧集 > 技巧 4 · 相位错开（改起始偏移）",
+          "line": 155,
+          "score": 0.765,
+          "signals": {
+            "bm25": 1.0,
+            "vector": 0.335,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "算子优化方法手册 > 1. Bank 冲突（Bank Conflict） > 1.4 修复手段的成本顺序（先便宜后贵） > 1.4.5 相位错开（改起始偏移）",
+          "line": 84,
+          "score": 0.7337,
+          "signals": {
+            "bm25": 0.898,
+            "vector": 0.298,
+            "compat": 0.868,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "Ascend 910B4 硬件架构与极限算子优化基线 > 1. 核心硬件参数（Ascend 910B4）",
+          "line": 23,
+          "score": 0.7151,
+          "signals": {
+            "bm25": 0.765,
+            "vector": 0.0,
+            "compat": 0.88,
+            "evidence": 0.68
+          }
+        },
+        {
+          "heading": "第 4 章 · 第二节：Bank Conflict 消除（硬件微架构适配） > 4.9 精讲进阶二：专业消冲突技巧集 > 技巧 4：相位错开（改起始偏移）",
+          "line": 699,
+          "score": 0.6698,
+          "signals": {
+            "bm25": 0.835,
+            "vector": 0.253,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        },
+        {
+          "heading": "service_matmul.h (L295) [Matmul]",
+          "line": 295,
+          "score": 0.6176,
+          "signals": {
+            "bm25": 0.801,
+            "vector": 0.0,
+            "compat": 0.67,
+            "evidence": 0.82
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -4,9 +4,10 @@
 
 [![Tree-sitter 在循环体内识别两类潜在开销。全流水线屏障对应 pipeline_bubble，运行时除法对应 scalar_overhead。](docs/evaluation/loop.svg)](docs/evaluation/README.md)
 
-为什么同一批 70 个用例中，有两项只在装了 C++ 解析器后才命中？
+从两个实际问题开始看。
 
-[复现实验](docs/evaluation/README.md) · [循环检查源码](src/ascend_rag/ast_auditor.py#L298-L334) · [MCP 工具](src/ascend_rag/mcp_server.py)
+- **检索质量**　把「起始偏移」四个字从句尾挪到句首，向量分没变，目标段落却从第 2 升到第 1。[看八次检索和排序分项](docs/evaluation/retrieval.md)
+- **静态分析**　同一份索引、同一批 70 个用例，为什么有两项只在装了 C++ 解析器后才命中？[复现实验](docs/evaluation/README.md) · [循环检查源码](src/ascend_rag/ast_auditor.py#L298-L334)
 
 ## 一个问题，三种证据
 
